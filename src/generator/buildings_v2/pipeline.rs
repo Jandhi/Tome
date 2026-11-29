@@ -18,6 +18,7 @@ use crate::geometry::{Cardinal, Point2D, Point3D, Rect2D};
 use crate::noise::RNG;
 
 use super::cellar;
+use super::condition::{self, Condition, DamageStats, HouseParts};
 use super::engawa;
 use super::door_ramp::{DoorRamp, place_door_ramps, plan_door_ramps_from_world};
 use super::floors::{FloorPlan, clear_attic_stair_headroom, place_floors};
@@ -117,6 +118,9 @@ pub struct HouseOutput {
     /// (build-area local; wear `0..=1`, wetness `-1..=1`; empty when
     /// weathering is off), for heat-map renders.
     pub weathering_scores: Vec<super::walls::WeatheringScore>,
+    /// How well kept the house is, and what that did to it.
+    pub condition: Condition,
+    pub damage: DamageStats,
 }
 
 /// Runs the full per-building pipeline. Caller owns footprint generation and
@@ -141,6 +145,10 @@ pub async fn build_house(
     let seed = bctx.seed.unwrap_or_else(|| HouseSeed::draw(ctx.rng));
     let mut build_rng = seed.stream("build");
     let ctx = &mut ctx.on(&mut build_rng);
+
+    // Every cell the house places, for its condition pass (a ruin collapses
+    // all of it).
+    ctx.editor.start_house_log();
 
     // Foundation: terrain analysis + level + stone course. Needs &mut Editor
     // to update the world heightmap. `base_y_override` pins the floor (e.g. to a
@@ -230,7 +238,8 @@ pub async fn build_house(
     };
     ctx.editor.start_recording();
     place_wall_infill(&mut ctx.on(&mut seed.stream("walls.blocks")), &wall_segs, &ground_infill, &upper_infill).await;
-    shell.extend(ctx.editor.stop_recording());
+    let wall_fill = ctx.editor.stop_recording();
+    shell.extend(wall_fill.iter().copied());
 
     // Resolve the timber pattern now that the frame is known — auto-pick
     // filters out patterns whose studs wouldn't fit the longest wall segment.
@@ -250,7 +259,8 @@ pub async fn build_house(
     });
     ctx.editor.start_recording();
     place_frame(&mut ctx.on(&mut seed.stream("frame.blocks")), &frame, &timber_pattern).await;
-    shell.extend(ctx.editor.stop_recording());
+    let frame_cells = ctx.editor.stop_recording();
+    shell.extend(frame_cells.iter().copied());
     let roof_detail = RoofDetail { dormers: bctx.dormers, trim: bctx.roof_trim, front: front_door };
     ctx.editor.start_recording();
     let (gable_doorways, roof_heightmaps, dormer_count) = place_roof(&mut ctx.on(&mut seed.stream("roof.blocks")), seed, &frame, roof_style, roof_detail).await;
@@ -312,8 +322,14 @@ pub async fn build_house(
     place_openings(&mut ctx.on(&mut seed.stream("curtains")), &wall_segs, window_fill, bctx.culture).await;
     shell.extend(ctx.editor.stop_recording());
     // Weathering runs once the shell is complete (it needs the windows for
-    // drip stains) and reads each block back as finally placed.
-    let weathered = weather_house(&mut ctx.on(&mut seed.stream("weathering")), &wall_segs, bctx.weathering, bctx.wetness, &shell).await;
+    // drip stains) and reads each block back as finally placed. A ruin
+    // weathers what is left once it has collapsed, below.
+    let cond = bctx.condition;
+    let mut weathered = if cond == Condition::Ruin {
+        Default::default()
+    } else {
+        weather_house(&mut ctx.on(&mut seed.stream("weathering")), &wall_segs, bctx.weathering, cond.weathering_scale(), bctx.wetness, &shell, &HashSet::default()).await
+    };
 
     // Reconcile doors with terrain: run parallel stair ramps along the wall
     // for doors where `base_y` doesn't match outside-terrain. Skipped for an
@@ -336,6 +352,7 @@ pub async fn build_house(
     // Furnish, then harvest the NPC anchor scenes the placed furniture offers
     // (validated against the final per-room CellState inside furnish_rooms).
     // Rooftop terraces and the cellar add their own anchors below.
+    ctx.editor.start_recording();
     let mut npc_anchors = furnish_rooms(&mut ctx.on(&mut seed.stream("furnish")), &mut room_plan, &frame, &roof_heightmaps).await;
 
     // Flat roofs are open terraces — decorate the deck (shade, seating, plants)
@@ -343,12 +360,15 @@ pub async fn build_house(
     if matches!(roof_style, RoofStyle::Flat) {
         npc_anchors.extend(decorate_rooftops(&mut ctx.on(&mut seed.stream("rooftop")), &frame, roof_ladder_wall).await);
     }
+    let furniture_cells = ctx.editor.stop_recording();
 
     // A few sparse props against the outside walls (barrels, pots, …) so the
     // house reads as lived-in. Skips doors, roads, and claimed cells.
     // This house's own id, shared by its footprint claim and its props.
     let building_id = ctx.editor.world_mut().new_building_id();
-    decorate_exterior_walls(&mut ctx.on(&mut seed.stream("exterior")), &building_footprint, &wall_segs, building_id).await;
+    if cond.lived_in() {
+        decorate_exterior_walls(&mut ctx.on(&mut seed.stream("exterior")), &building_footprint, &wall_segs, building_id).await;
+    }
 
     check_building_invariants(&frame, &room_plan, &floor_plan, &roof_heightmaps)?;
 
@@ -364,6 +384,46 @@ pub async fn build_house(
         npc_anchors.extend(anchors);
         stair
     });
+
+    // The house's condition: decrepit damage, or a ruin's collapse (then its
+    // weathering and plants on what is left). See `condition`.
+    let house_cells = ctx.editor.stop_house_log();
+    let parts = HouseParts {
+        frame: &frame,
+        footprint: &building_footprint,
+        walls: &wall_segs,
+        floor_plan: &floor_plan,
+        room_plan: &room_plan,
+        roof_cells: &roof_cells,
+        wall_fill: &wall_fill,
+        frame_cells: &frame_cells,
+        furniture_cells: &furniture_cells,
+        house_cells: &house_cells,
+        plot_bounds,
+    };
+    let mut cond_rng = seed.stream("condition");
+    let damage = match cond {
+        Condition::New | Condition::Aged => DamageStats::default(),
+        Condition::Decrepit => condition::damage_decrepit(&mut ctx.on(&mut cond_rng), &parts, &weathered.scores).await,
+        Condition::Ruin => {
+            let (mut damage, cut) = condition::collapse_ruin(&mut ctx.on(&mut cond_rng), &parts).await;
+            condition::check_ruin(ctx.editor, &parts, &cut)?;
+            let rained: HashSet<Point3D> = cut.open.iter().copied().collect();
+            let mut ruin_shell = shell.clone();
+            ruin_shell.extend(cut.open.iter().copied());
+            ruin_shell.extend(cut.rubble.iter().copied());
+            weathered = weather_house(&mut ctx.on(&mut seed.stream("weathering")), &wall_segs, bctx.weathering, cond.weathering_scale(), bctx.wetness, &ruin_shell, &rained).await;
+            let wet: crate::util::HashMap<Point3D, f32> = weathered.scores.iter().map(|c| (c.pos, c.wet)).collect();
+            let keep_out = parts.keep_out_columns(ctx.editor);
+            let editor: &Editor = &*ctx.editor;
+            damage.plants = condition::open_floor_plants(editor, &cut.open, &wet, &mut cond_rng).await
+                + condition::wall_foot_plants(editor, &parts, &mut cond_rng, 2.0).await;
+            damage.vines = condition::vines(editor, &parts, &wet, &mut cond_rng, 2.0).await;
+            damage.cobwebs = condition::cobwebs(editor, &parts, &keep_out, &mut cond_rng, 0.5).await;
+            npc_anchors.clear();
+            damage
+        }
+    };
 
     // Drop any anchor whose feet sit in a doorway — the interior cell directly
     // behind a door (where someone stepping through stands) or the exterior cell
@@ -413,6 +473,8 @@ pub async fn build_house(
         npc_anchors,
         weathering: weathered.stats,
         weathering_scores: weathered.scores,
+        condition: cond,
+        damage,
     })
 }
 
