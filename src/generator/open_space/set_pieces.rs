@@ -390,20 +390,64 @@ async fn roofed_well(editor: &Editor, c: Point2D, h: i32, theme: &Theme) {
     }
 }
 
-/// 5×5 walled basin with a central spouting pillar, centred at `c`.
+/// 5×5 sunken fountain centred at `c` (`h` is the first air above the paving):
+///
+/// - a basin of water sunk into the paving round the centre (the eight cells at
+///   distance 1, a stone floor under them), its surface at paving level;
+/// - a kerb of worked stone in the paving course round it, capped with a slab
+///   rim half a block above the square, with a carved pier and a lantern on
+///   each corner;
+/// - a centre column rising out of the water: a carved plinth, a slim wall-block
+///   shaft and a slab bowl with a water source on top, which spills over the
+///   bowl's four sides and falls into the basin.
+///
+/// Every block is forced: the plaza's grading leaves air in the cells above
+/// the paving, and water (as light as air to the editor's density check)
+/// would not replace it otherwise. The falling water is placed too, so the
+/// spout shows in a render without the game's fluid ticks.
 async fn spout_fountain(editor: &Editor, c: Point2D, h: i32, theme: &Theme) {
-    for dx in -2..=2 {
-        for dz in -2..=2 {
+    let pave = h - 1;
+    let rim = format!("{}[type=bottom]", theme.slab);
+    let bowl = format!("{}[type=top]", theme.slab);
+    let top = h + 3; // the spout's source block, on the bowl
+    for dx in -2..=2i32 {
+        for dz in -2..=2i32 {
             let (x, z) = (c.x + dx, c.y + dz);
-            let cheb = dx.abs().max(dz.abs());
-            match cheb {
-                2 => put(editor, x, h, z, theme.wall).await, // basin wall
-                1 => put(editor, x, h, z, "minecraft:water").await, // water ring
+            match dx.abs().max(dz.abs()) {
+                2 => {
+                    // Kerb in the paving course, slab rim (or a corner pier and
+                    // lantern) on it.
+                    put_forced(editor, x, pave, z, theme.stone).await;
+                    if dx.abs() == 2 && dz.abs() == 2 {
+                        put_forced(editor, x, h, z, theme.stone_accent).await;
+                        put_forced(editor, x, h + 1, z, "minecraft:lantern").await;
+                    } else {
+                        put_forced(editor, x, h, z, &rim).await;
+                    }
+                }
+                1 => {
+                    // Basin: stone floor, water level with the paving, and the
+                    // spout's falling water on the four sides of the column.
+                    put_forced(editor, x, pave - 1, z, theme.stone).await;
+                    put_forced(editor, x, pave, z, "minecraft:water").await;
+                    if dx == 0 || dz == 0 {
+                        for y in h..top {
+                            put_forced(editor, x, y, z, "minecraft:water[level=8]").await;
+                        }
+                        put_forced(editor, x, top, z, "minecraft:water[level=1]").await;
+                    } else {
+                        put_forced(editor, x, h, z, "minecraft:air").await;
+                    }
+                }
                 _ => {
-                    // Central pillar with a water spout on top.
-                    put(editor, x, h, z, theme.stone_accent).await;
-                    put(editor, x, h + 1, z, theme.stone).await;
-                    put(editor, x, h + 2, z, "minecraft:water").await;
+                    // Column: footing under the water, carved plinth, wall
+                    // shaft, slab bowl, spout.
+                    put_forced(editor, x, pave - 1, z, theme.stone).await;
+                    put_forced(editor, x, pave, z, theme.stone).await;
+                    put_forced(editor, x, h, z, theme.stone_accent).await;
+                    put_forced(editor, x, h + 1, z, theme.wall).await;
+                    put_forced(editor, x, h + 2, z, &bowl).await;
+                    put_forced(editor, x, top, z, "minecraft:water").await;
                 }
             }
         }
@@ -580,6 +624,45 @@ mod tests {
         assert_eq!(rotate_states("minecraft:vine[north=true]", 2), "minecraft:vine[south=true]");
         assert_eq!(rotate_states("minecraft:oak_log[axis=x]", 3), "minecraft:oak_log[axis=z]");
         assert_eq!(rotate_states("minecraft:lantern", 1), "minecraft:lantern");
+    }
+
+    /// The plaza fountain's water survives the air the plaza's grading leaves
+    /// above the paving (water was once placed unforced and lost to it).
+    #[tokio::test]
+    async fn spout_fountain_keeps_its_water_over_cleared_air() {
+        use crate::editor::World;
+        use crate::geometry::Rect3D;
+
+        let world = World::synthetic(Rect3D::from_points(Point3D::new(0, 0, 0), Point3D::new(31, 127, 31)), 64);
+        let editor = world.get_offline_editor();
+        let theme = Theme::for_culture(crate::generator::buildings_v2::Culture::Medieval);
+        let (c, h) = (Point2D::new(16, 16), 64);
+        // What a graded plaza leaves: paving at h - 1, placed air above it.
+        for dx in -2..=2 {
+            for dz in -2..=2 {
+                put_forced(&editor, c.x + dx, h - 1, c.y + dz, theme.pave).await;
+                for y in h..h + 5 {
+                    put_forced(&editor, c.x + dx, y, c.y + dz, "minecraft:air").await;
+                }
+            }
+        }
+        build(&editor, "spout_fountain", c, h, Point2D::new(0, -1), &Kit::from_theme(&theme), &mut RNG::new(0)).await;
+
+        let id = |dx: i32, y: i32, dz: i32| {
+            editor.get_cached_block(Point3D::new(c.x + dx, y, c.y + dz)).map(|b| b.id.as_str().to_string()).unwrap_or_default()
+        };
+        for (dx, dz) in RING {
+            assert_eq!(id(dx, h - 1, dz), "minecraft:water", "basin cell ({dx}, {dz})");
+            assert_ne!(id(dx, h - 2, dz), "minecraft:air", "basin floor ({dx}, {dz})");
+        }
+        assert_eq!(id(0, h + 3, 0), "minecraft:water", "spout");
+        assert_eq!(id(0, h + 1, -1), "minecraft:water", "falling water");
+        // Walled in: every rim cell is solid at the water's level.
+        for d in -2..=2 {
+            for (dx, dz) in [(d, -2), (d, 2), (-2, d), (2, d)] {
+                assert_eq!(id(dx, h - 1, dz), theme.stone, "kerb ({dx}, {dz})");
+            }
+        }
     }
 
     #[test]
