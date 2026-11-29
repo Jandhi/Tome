@@ -50,7 +50,10 @@ pub async fn cobwebs(editor: &Editor, parts: &HouseParts<'_>, keep_out: &HashSet
                 }
                 for y in floor_y..floor_y + 6 {
                     let p = Point3D::new(c.x, y, c.y);
-                    if roof.contains(&(p + Point3D::new(0, 1, 0))) && is_air(editor, p) && (y == floor_y || y >= floor_y + 2) {
+                    // Under a roof block that is still there (a roof hole or a
+                    // ruin's collapse can have taken the one placed above).
+                    let up = p + Point3D::new(0, 1, 0);
+                    if roof.contains(&up) && !is_air(editor, up) && is_air(editor, p) && walls_beside(editor, p) >= 1 && (y == floor_y || y >= floor_y + 2) {
                         attic.push(p);
                     }
                 }
@@ -60,7 +63,9 @@ pub async fn cobwebs(editor: &Editor, parts: &HouseParts<'_>, keep_out: &HashSet
         let y = parts.frame.ceiling_y(room.floor) - 1;
         for c in [lo, Point2D::new(hi.x, lo.y), Point2D::new(lo.x, hi.y), hi] {
             let p = Point3D::new(c.x, y, c.y);
-            if keep_out.contains(&c) || !is_air(editor, p) || is_air(editor, p + Point3D::new(0, 1, 0)) {
+            // A real corner: ceiling above, wall on two sides (a ruin may have
+            // lost either).
+            if keep_out.contains(&c) || !is_air(editor, p) || is_air(editor, p + Point3D::new(0, 1, 0)) || walls_beside(editor, p) < 2 {
                 continue;
             }
             if roll(rng, CORNER_WEB * rate) {
@@ -78,6 +83,15 @@ pub async fn cobwebs(editor: &Editor, parts: &HouseParts<'_>, keep_out: &HashSet
         n += 1;
     }
     n
+}
+
+/// How many of `p`'s four sides have a block against them: a web needs
+/// something to span.
+fn walls_beside(editor: &Editor, p: Point3D) -> usize {
+    [Point3D::new(1, 0, 0), Point3D::new(-1, 0, 0), Point3D::new(0, 0, 1), Point3D::new(0, 0, -1)]
+        .iter()
+        .filter(|d| !is_air(editor, p + **d))
+        .count()
 }
 
 /// Vines hanging down the outside of the wettest wall cells (weathering's
