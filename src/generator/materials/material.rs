@@ -63,9 +63,29 @@ impl Material {
     /// `more_worn` chain, clean -> weathered. Stops at a missing id (load-time
     /// validation rules that out) or a repeat.
     pub fn ramp(base: &MaterialId, materials: &HashMap<MaterialId, Material>) -> Vec<MaterialId> {
+        Self::chain(base, materials, |m| m.more(MaterialFeature::Wear))
+    }
+
+    /// The damp ramp starting at `base`: `base` followed by its `wetter`
+    /// chain, dry -> mossy. Same rules as [`Material::ramp`].
+    pub fn wetter_ramp(base: &MaterialId, materials: &HashMap<MaterialId, Material>) -> Vec<MaterialId> {
+        Self::chain(base, materials, |m| m.more(MaterialFeature::Moisture))
+    }
+
+    /// The bleaching ramp starting at `base`: `base` followed by its `drier`
+    /// chain, fresh -> sun-bleached. Same rules as [`Material::ramp`].
+    pub fn drier_ramp(base: &MaterialId, materials: &HashMap<MaterialId, Material>) -> Vec<MaterialId> {
+        Self::chain(base, materials, |m| m.less(MaterialFeature::Moisture))
+    }
+
+    fn chain(
+        base: &MaterialId,
+        materials: &HashMap<MaterialId, Material>,
+        step: impl Fn(&Material) -> Option<&MaterialId>,
+    ) -> Vec<MaterialId> {
         let mut ramp = vec![base.clone()];
         let mut current = base;
-        while let Some(next) = materials.get(current).and_then(|m| m.more(MaterialFeature::Wear)) {
+        while let Some(next) = materials.get(current).and_then(&step) {
             if ramp.contains(next) || !materials.contains_key(next) {
                 break;
             }

@@ -2,7 +2,8 @@
     "id" : "cut_sandstone",
     "connections" : {
         "darker" : "cut_red_sandstone",
-        "more_worn" : "sandstone"
+        "more_worn" : "sandstone",
+        "drier" : "smooth_sandstone"
     },
     "blocks" : {
         "block" : "minecraft:cut_sandstone",

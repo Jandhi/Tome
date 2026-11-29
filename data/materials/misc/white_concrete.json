@@ -1,7 +1,7 @@
 {
     "id" : "white_concrete",
     "connections" : {
-        "more_worn" : "polished_diorite"
+        "more_worn" : "diorite"
     },
     "blocks" : {
         "block" : "minecraft:white_concrete"

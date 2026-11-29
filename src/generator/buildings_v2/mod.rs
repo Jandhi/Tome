@@ -46,6 +46,16 @@ pub enum Culture {
 }
 
 impl Culture {
+    /// The climate this culture is drawn from (`climate::select_culture`): the
+    /// stand-in for a house's biome when none is known (`--houses`).
+    pub fn home_climate(&self) -> climate::Climate {
+        match self {
+            Culture::Medieval => climate::Climate::Temperate,
+            Culture::Desert => climate::Climate::Arid,
+            Culture::Japanese => climate::Climate::Tropical,
+        }
+    }
+
     /// Default palette ID for this culture.
     pub fn palette_id(&self) -> PaletteId {
         match self {
@@ -217,6 +227,10 @@ pub struct BuildingContext {
     pub tall_top_floor: bool,
     /// How weathered the wall infill is (see `walls::weathering`). Off by default.
     pub weathering: walls::Weathering,
+    /// Base wetness for weathering (`climate::Climate::base_wetness`): the
+    /// culture's home climate unless the caller knows the biome the house
+    /// stands in (a settlement samples it at the footprint).
+    pub wetness: f32,
     /// Gable dormers on stair- and double-pitch gable roofs. See `roof::dormer`. On by default per `Culture::roof_detail`.
     pub dormers: bool,
     /// Roof outline (eaves, verges, ridge) in the secondary roof material. Default as `dormers`.
@@ -266,6 +280,7 @@ impl BuildingContext {
             knee_wall: false,
             tall_top_floor: false,
             weathering: walls::Weathering::None,
+            wetness: culture.home_climate().base_wetness(),
             dormers: culture.roof_detail(),
             roof_trim: culture.roof_detail(),
             back_door: false,

@@ -2015,7 +2015,7 @@ async fn pipeline_invariants_property_test_weathering() {
     for culture in [Culture::Medieval, Culture::Japanese, Culture::Desert] {
         let palette = data.palettes.get(&culture.palette_id()).expect("Palette not found").clone();
         let styles = culture.roof_styles();
-        let mut levels = [0u32; 3];
+        let mut levels = [0u32; 4];
         let mut houses = 0usize;
         for &seed in &[1i64, 7, 42, 99, 777] {
             let world = World::synthetic(build_area, 64);
@@ -2032,9 +2032,9 @@ async fn pipeline_invariants_property_test_weathering() {
                 let house = build_house(&mut ctx, footprint, &bctx, bounds)
                     .await
                     .unwrap_or_else(|msg| panic!("{culture:?} seed {seed} building {i} invariant: {msg}"));
-                let WeatheringStats { levels: l, skips, isolated } = house.weathering;
+                let WeatheringStats { levels: l, skips, isolated, .. } = house.weathering;
                 assert_eq!((skips, isolated), (0, 0), "{culture:?} seed {seed} building {i}: {:?}", house.weathering);
-                for k in 0..3 {
+                for k in 0..4 {
                     levels[k] += l[k];
                 }
                 houses += 1;
@@ -2042,9 +2042,10 @@ async fn pipeline_invariants_property_test_weathering() {
             ctx.editor.flush_buffer().await;
         }
         let total = levels.iter().sum::<u32>().max(1) as f32;
-        let [clean, _, darkest] = levels.map(|n| n as f32 / total);
+        let [clean, _, dark, deep] = levels.map(|n| n as f32 / total);
+        let darkest = dark + deep;
         println!("{culture:?}: {houses} houses, levels {levels:?}");
-        assert!(levels[1] + levels[2] > 0, "{culture:?}: nothing weathered");
+        assert!(levels[1] + levels[2] + levels[3] > 0, "{culture:?}: nothing weathered");
         assert!(clean >= 0.65, "{culture:?}: only {:.0}% clean ({levels:?})", clean * 100.0);
         assert!(darkest <= 0.15, "{culture:?}: {:.0}% darkest ({levels:?})", darkest * 100.0);
     }

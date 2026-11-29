@@ -128,9 +128,10 @@ pub struct FenceStyle {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WallStyle {
-    /// Bottom course and upper course, each `[block, weathered block]`.
-    pub base: (BlockRef, BlockRef),
-    pub body: (BlockRef, BlockRef),
+    /// Bottom course and upper course. Plain blocks: the town's weathering
+    /// pass wears, damps or bleaches them like a house's walls.
+    pub base: BlockRef,
+    pub body: BlockRef,
     /// Coping along the top.
     pub coping: BlockRef,
     /// Pier blocks, and the cap on corner piers.

@@ -1,0 +1,12 @@
+{
+    "id": "tuff",
+    "connections": {},
+    "blocks": {
+        "block": "minecraft:tuff",
+        "stairs": "minecraft:tuff_stairs",
+        "slab": "minecraft:tuff_slab",
+        "wall": "minecraft:tuff_wall",
+        "pressure_plate": "minecraft:stone_pressure_plate",
+        "button": "minecraft:stone_button"
+    }
+}

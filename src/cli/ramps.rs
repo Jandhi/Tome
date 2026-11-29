@@ -5,8 +5,13 @@
 //! `ramps.png`, and each step's side texture is measured in OKLab: mean
 //! lightness `L`, chroma `C`, hue `h`, and texel spread (how busy the texture
 //! is). A gradient needs neighbouring steps close in value, so steps that jump
-//! too far, change hue, or reverse direction are flagged. The table goes to
-//! stdout and `ramps.txt`, with every material ranked by lightness below it.
+//! too far (dE > 0.10), too little to see (dE < 0.03), change hue, or reverse
+//! direction are flagged. The table goes to stdout and `ramps.txt`, with every
+//! material ranked by lightness below it.
+//!
+//! `--blocks a,b,c;d,e` checks candidate chains of raw block ids the same way
+//! (in the order given, each `;` group a chain, drawn as extra rows), for
+//! trying ramps before writing their material files.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -22,6 +27,9 @@ use crate::util::HashMap;
 
 /// Largest OKLab distance between two steps that still blends.
 const MAX_STEP_DE: f32 = 0.10;
+/// Smallest OKLab distance that still reads as a step at house scale: below
+/// it the step is too faint to see, whatever its texture does.
+const MIN_STEP_DE: f32 = 0.03;
 /// Hue change (degrees) that reads as a colour change rather than a shade,
 /// counted only when both steps have visible colour.
 const MAX_HUE_DEG: f32 = 35.0;
@@ -176,6 +184,9 @@ fn flags(prev: Option<&Measure>, cur: &Measure, prev_dl: Option<f32>) -> Vec<Str
     if de > MAX_STEP_DE {
         f.push(format!("BIG STEP (dE {de:.3})"));
     }
+    if de < MIN_STEP_DE {
+        f.push(format!("TINY STEP (dE {de:.3})"));
+    }
     if p.chroma() > MIN_CHROMA_FOR_HUE && cur.chroma() > MIN_CHROMA_FOR_HUE {
         let dh = (p.hue_deg() - cur.hue_deg()).abs();
         let dh = dh.min(360.0 - dh);
@@ -270,26 +281,42 @@ pub fn run_ramps(out_dir: Option<&str>, extra_blocks: Option<&str>) -> anyhow::R
     }
 
     if let Some(list) = extra_blocks {
-        writeln!(report, "\n[--blocks by lightness]")?;
-        let mut measured: Vec<(String, Option<Measure>)> = list
-            .split(',')
-            .map(str::trim)
-            .filter(|b| !b.is_empty())
-            .map(|b| {
-                let block = if b.contains(':') { b.to_string() } else { format!("minecraft:{b}") };
-                let m = side_texels(assets, &block).map(|(t, _, _)| measure(&t));
-                (block, m)
-            })
-            .collect();
-        measured.sort_by(|a, b| match (a.1, b.1) {
-            (Some(x), Some(y)) => y.l.total_cmp(&x.l),
-            (x, y) => y.is_some().cmp(&x.is_some()),
-        });
-        for (block, m) in &measured {
-            match m {
-                Some(m) => writeln!(report, "  {:<44} L {:.3}  C {:.3}  h {:>3.0}  spread {:.3}", block, m.l, m.chroma(), m.hue_deg(), m.spread)?,
-                None => writeln!(report, "  {:<44} NO MODEL", block)?,
+        for group in list.split(';').map(str::trim).filter(|g| !g.is_empty()) {
+            let blocks: Vec<String> = group
+                .split(',')
+                .map(str::trim)
+                .filter(|b| !b.is_empty())
+                .map(|b| if b.contains(':') { b.to_string() } else { format!("minecraft:{b}") })
+                .collect();
+            writeln!(report, "
+[--blocks] {}", blocks.join(" -> "))?;
+            let mut steps = Vec::new();
+            let (mut prev, mut prev_dl): (Option<Measure>, Option<f32>) = (None, None);
+            for block in blocks {
+                let found = side_texels(assets, &block);
+                match found.as_ref().map(|(t, _, _)| measure(t)) {
+                    Some(m) => {
+                        let f = flags(prev.as_ref(), &m, prev_dl);
+                        flagged += f.len();
+                        let de = prev.map_or(String::from("     "), |p| format!("{:.3}", p.distance(&m)));
+                        writeln!(
+                            report,
+                            "  {:<44} L {:.3}  C {:.3}  h {:>3.0}  spread {:.3}  dE {}  {}",
+                            block, m.l, m.chroma(), m.hue_deg(), m.spread, de, f.join(", ")
+                        )?;
+                        prev_dl = prev.map(|p| m.l - p.l);
+                        prev = Some(m);
+                    }
+                    None => writeln!(report, "  {:<44} NO MODEL", block)?,
+                }
+                steps.push(Step {
+                    id: MaterialId::new(block.clone()),
+                    measure: found.as_ref().map(|(t, _, _)| measure(t)),
+                    swatch: found.map(|(_, s, size)| (s, size)),
+                    block,
+                });
             }
+            rows.push(steps);
         }
     }
 

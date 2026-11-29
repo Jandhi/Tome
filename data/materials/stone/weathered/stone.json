@@ -1,7 +1,8 @@
 {
     "id": "stone",
     "connections": {
-        "more_worn": "cobblestone"
+        "more_worn": "cobblestone",
+        "wetter": "mossy_cobblestone"
     },
     "blocks": {
         "block": "minecraft:stone",

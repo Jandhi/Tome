@@ -1,44 +1,60 @@
-//! Wall weathering: repaints the infill of each wall with steps of its
-//! material's weathering ramp (`Material::ramp`, the `more_worn` chain), in
-//! structured patterns rather than scattered noise. See
-//! docs/plans/house_weathering.md.
+//! House weathering: repaints the blocks of a house's exterior shell
+//! (foundation, wall fill, frame, roof, veranda, windows) with steps of each
+//! block's material ramps, in structured patterns rather than scattered noise.
+//! See docs/plans/house_weathering.md.
 //!
-//! Each infill cell gets a score in `0..=1` from the house's structure:
-//! - **base**: rising damp and splash at the ground floor's first rows, only
-//!   along some stretches of a wall (limited, not a band along every base);
-//! - **edge**: wear within a couple of blocks of a wall end or an opening;
-//! - **drip**: a stain running down from under each window sill;
-//! - **blob**: a few large patches from low-frequency noise (world coordinates,
-//!   so a patch carries round a corner);
+//! Every shell cell gets two scores:
 //!
-//! combined as a soft union and scaled by the house's [`Weathering`] level. The
-//! score is cut into [`LEVELS`] levels, then two passes keep it from reading as
-//! splatter: no cell sits more than one level above a neighbour (except drip
-//! stains, which are allowed the contrast), and a lone cell unlike all its
-//! neighbours takes theirs. A level maps onto a ramp of any length, so a
-//! two-step ramp only takes its weathered step at the top level.
+//! **Wear** (`0..=1`, walks `more_worn`: cracks, grime, stains), the sum of
+//! - **baseline**: low-frequency Perlin noise over the whole house (world
+//!   coordinates, so a patch carries round a corner). On its own it only
+//!   crosses the first threshold in its strongest patches, which gives tall
+//!   open walls and roofs some weathering of their own;
+//! - **drip**: dirt streaking under every window sill, fading over 2-3 rows
+//!   with a soft edge either side, running on into the foundation;
+//! - **edge**: a little next to wall ends (posts) and openings.
 //!
-//! Runs after windows are known and before openings are cut, and repaints only
-//! infill cells nothing else has covered since (frame, roof, veranda).
+//! Wear is the same in every climate.
+//!
+//! **Wetness** (signed, `-1..=1`): the house's base wetness from the biome it
+//! stands in (`Climate::base_wetness`: arid houses start dry, tropical ones
+//! damp), its own noise, rising damp at the base (only along some stretches of
+//! a wall) and a share of the window drips push it wet; height up the house
+//! and open sky above push it dry. Wet levels walk a material's `wetter` chain
+//! (moss), dry levels its `drier` chain (sun-bleaching).
+//!
+//! Each boost is smaller than one level's width, so it only tips a cell over a
+//! threshold where the noise beneath is already raised. Scores are scaled by
+//! the house's [`Weathering`] level and cut into [`LEVELS`] levels (wet and dry
+//! separately), and each set is smoothed over the shell's 3D neighbours: no
+//! cell sits more than one level above a neighbour, and a lone peak or pit
+//! takes its neighbours' level. Where they overlap, wet wins (if the material
+//! has a `wetter` chain), then wear, then dry.
+//!
+//! Every shell block is scored (the heat-map renders show them all), but only
+//! blocks whose material has a ramp change: glass, logs and wool without a
+//! ramp keep their look. A block keeps its shape and state (a stair stays a
+//! stair facing the same way); a ramp step without that shape is skipped for a
+//! lower one, and two-block things (doors) and signs are never touched.
 
 use noise::{NoiseFn, Perlin};
 use serde::{Deserialize, Serialize};
 
 use crate::editor::Editor;
-use crate::generator::materials::{Material, MaterialId, Placer};
-use crate::geometry::{Point2D, Point3D};
-use crate::minecraft::BlockForm;
+use crate::generator::materials::{Material, MaterialId};
+use crate::geometry::Point3D;
+use crate::minecraft::{Block, BlockForm, BlockID};
+use crate::noise::RNG;
 use crate::util::{HashMap, HashSet};
 
 use super::super::pipeline::BuildCtx;
-use super::infill::WallInfill;
-use super::segments::{OpeningKind, WallSegment, WallSegments, is_inside_opening, segment_cells};
+use super::segments::{OpeningKind, WallSegments, segment_cells};
 
-/// How weathered a house's walls are.
+/// How weathered a house is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Weathering {
-    /// Plain infill (the default until the look is signed off).
+    /// Plain blocks (the default until the look is signed off).
     #[default]
     None,
     Light,
@@ -56,100 +72,137 @@ impl Weathering {
     }
 }
 
-/// Levels a score is cut into: clean, worn, most weathered.
-pub const LEVELS: u8 = 3;
+/// Levels a score is cut into: clean, worn, weathered, and a rare deep level
+/// (heavy grime, mostly at the base) that only ramps of four or more steps
+/// show; shorter ramps keep their last step there (see `ramp_index`).
+pub const LEVELS: u8 = 4;
 /// Score thresholds between the levels.
-const THRESHOLDS: [f32; (LEVELS - 1) as usize] = [0.38, 0.68];
+pub const THRESHOLDS: [f32; (LEVELS - 1) as usize] = [0.38, 0.6, 0.75];
 
-/// Rows above the ground floor's surface that rising damp reaches: varies
-/// along the wall between these (low-frequency noise), so the damp line
-/// undulates instead of reading as one more stripe.
+/// Wetness: its own signed noise (frequency and amplitude), the share of the
+/// window drips that also wets, and the drying terms: height up the house
+/// (ramping in from `DRY_FROM` of the way up to the top) and open sky above.
+const WET_FREQ: f64 = 1.0 / 6.0;
+const WET_NOISE: f32 = 0.45;
+/// Vertical frequency multiplier of the wetness noise: above 1, patches run
+/// wider than tall (damp and bleached patches, not storey-high stripes).
+const WET_Y_STRETCH: f64 = 1.6;
+const DRIP_WET_SHARE: f32 = 0.75;
+/// How strongly the biome's base wetness scales rising damp and the wet share
+/// of drips: `1 + MOISTURE_CLIMATE * base` (arid -0.2 -> 0.4x, tropical
+/// +0.15 -> 1.45x).
+const MOISTURE_CLIMATE: f32 = 3.0;
+const DRY_HEIGHT: f32 = 0.12;
+const DRY_FROM: f32 = 0.5;
+const DRY_SKY: f32 = 0.06;
+
+/// Baseline noise: frequency (per block, stretched vertically so patches run
+/// a little taller than wide), the noise band it ramps over, and its ceiling.
+/// The ceiling sits above the first threshold, so only the strongest patches
+/// show on their own.
+const BASELINE_FREQ: f64 = 1.0 / 5.5;
+const BASELINE_LO: f32 = -0.15;
+const BASELINE_HI: f32 = 0.75;
+const BASELINE_MAX: f32 = 0.48;
+
+/// Drip boost (wear: dirt streaking) under every window sill; it fades over 2
+/// or 3 rows (rolled per window) and over 2 columns either side of its core.
+const DRIP_WEIGHT: f32 = 0.33;
+
+/// Rising damp (wetness): rows above the ground floor's surface it reaches
+/// (varies along the wall between these), and its weight.
 const DAMP_ROWS_MIN: f32 = 1.0;
 const DAMP_ROWS_MAX: f32 = 2.6;
 const DAMP_FREQ: f64 = 1.0 / 5.0;
-/// Rising damp only shows along some stretches of a wall, not the whole base:
-/// a second low-frequency noise gates it, ramping in over this band (about
-/// half of all columns stay dry).
+const DAMP_WEIGHT: f32 = 0.4;
+/// Damp only shows along some stretches of a wall: a second low-frequency
+/// noise gates it, ramping in over this band (about half of all columns stay
+/// dry).
 const DAMP_PATCH_FREQ: f64 = 1.0 / 6.0;
 const DAMP_PATCH_LO: f32 = 0.05;
 const DAMP_PATCH_HI: f32 = 0.35;
-/// Cells from a wall end or opening over which edge wear fades out.
+
+/// Edge boost next to wall ends and openings, fading over this many cells.
 const EDGE_CELLS: f32 = 1.5;
-const EDGE_WEIGHT: f32 = 0.22;
-const DRIP_WEIGHT: f32 = 0.85;
-/// Blob noise: frequency (per block) and the noise band that ramps 0 -> 1.
-const BLOB_FREQ: f64 = 1.0 / 7.0;
-const BLOB_LO: f32 = 0.38;
-const BLOB_HI: f32 = 0.68;
+const EDGE_WEIGHT: f32 = 0.12;
+
+/// Extra wear and wetness for a freestanding wall (a garden wall): no eaves
+/// shelter it, so rain reaches both faces and its top. Under one level's
+/// width, like every boost.
+pub const FREESTANDING_EXPOSURE: f32 = 0.15;
+
 /// Per-cell jitter on the score, smaller than any level's width so it can only
 /// rag a boundary, never skip a level by itself.
 const JITTER: f32 = 0.04;
 
-/// Counts over every weathered cell, for checking the pattern.
+/// Counts over every shell cell, for checking the pattern.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WeatheringStats {
-    /// Cells per level, clean first.
+    /// Cells per wear level, clean first.
     pub levels: [u32; LEVELS as usize],
-    /// Neighbouring cells more than one level apart, drip stains excluded.
+    /// Neighbouring cells more than one level apart.
     pub skips: u32,
-    /// Cells unlike every neighbour (drip stains excluded).
+    /// Lone peaks or pits (see `is_lone`).
     pub isolated: u32,
+    /// Blocks actually changed (the rest have no ramp, or are clean).
+    pub changed: u32,
+    /// Of those, blocks bleached (walked along their `drier` chain).
+    pub bleached: u32,
+    /// Of those, blocks gone damp (walked along their `wetter` chain).
+    pub wetted: u32,
 }
 
-impl WeatheringStats {
-    fn add(&mut self, o: &WeatheringStats) {
-        for (a, b) in self.levels.iter_mut().zip(o.levels) {
-            *a += b;
-        }
-        self.skips += o.skips;
-        self.isolated += o.isolated;
-    }
+/// One shell cell's scores, for heat-map renders.
+#[derive(Debug, Clone, Copy)]
+pub struct CellScore {
+    /// Build-area local.
+    pub pos: Point3D,
+    /// Wear (`more_worn`) score, `0..=1`.
+    pub wear: f32,
+    /// Wetness, `-1..=1`: above zero towards `wetter`, below towards `drier`.
+    pub wet: f32,
 }
 
-/// One wall's grid of levels, `[idx][ry]`; `None` where nothing is weathered
-/// (openings, timber beams, rows that aren't infill).
-struct Grid {
-    levels: Vec<Vec<Option<u8>>>,
-    /// Drip-stain cells, exempt from the smoothing passes.
-    accent: Vec<Vec<bool>>,
+/// What the pass did: the pattern counts and every shell cell's scores.
+#[derive(Debug, Clone, Default)]
+pub struct WeatheringOutput {
+    pub stats: WeatheringStats,
+    pub scores: Vec<CellScore>,
 }
 
-impl Grid {
-    fn get(&self, i: i64, r: i64) -> Option<u8> {
-        if i < 0 || r < 0 {
-            return None;
-        }
-        *self.levels.get(i as usize)?.get(r as usize)?
-    }
+const NEIGHBOURS: [Point3D; 6] = [
+    Point3D { x: 1, y: 0, z: 0 },
+    Point3D { x: -1, y: 0, z: 0 },
+    Point3D { x: 0, y: 1, z: 0 },
+    Point3D { x: 0, y: -1, z: 0 },
+    Point3D { x: 0, y: 0, z: 1 },
+    Point3D { x: 0, y: 0, z: -1 },
+];
 
-    fn neighbours(&self, i: usize, r: usize) -> impl Iterator<Item = u8> + '_ {
-        let (i, r) = (i as i64, r as i64);
-        [(i - 1, r), (i + 1, r), (i, r - 1), (i, r + 1)].into_iter().filter_map(move |(a, b)| self.get(a, b))
+/// The shell's levels, smoothed over 3D neighbours.
+struct Levels {
+    /// Shell cells in a fixed order (sorted), for deterministic passes.
+    cells: Vec<Point3D>,
+    level: HashMap<Point3D, u8>,
+}
+
+impl Levels {
+    fn neighbours(&self, p: Point3D) -> impl Iterator<Item = u8> + '_ {
+        NEIGHBOURS.iter().filter_map(move |d| self.level.get(&(p + *d)).copied())
     }
 
     /// Lower every cell to at most one level above its lowest neighbour, until
-    /// stable. Lowering (rather than raising) keeps the weathered area from
-    /// spreading.
+    /// stable. Lowering (rather than raising) keeps weathering from spreading.
     fn remove_skips(&mut self) {
         loop {
             let mut changed = false;
-            for i in 0..self.levels.len() {
-                for r in 0..self.levels[i].len() {
-                    let Some(level) = self.levels[i][r] else { continue };
-                    if self.accent[i][r] {
-                        continue;
-                    }
-                    let limit = self
-                        .neighbours(i, r)
-                        .zip(self.neighbour_accents(i, r))
-                        .filter(|(_, acc)| !acc)
-                        .map(|(n, _)| n + 1)
-                        .min();
-                    if let Some(limit) = limit {
-                        if level > limit {
-                            self.levels[i][r] = Some(limit);
-                            changed = true;
-                        }
+            for i in 0..self.cells.len() {
+                let p = self.cells[i];
+                let level = self.level[&p];
+                if let Some(limit) = self.neighbours(p).map(|n| n + 1).min() {
+                    if level > limit {
+                        self.level.insert(p, limit);
+                        changed = true;
                     }
                 }
             }
@@ -159,34 +212,22 @@ impl Grid {
         }
     }
 
-    fn neighbour_accents(&self, i: usize, r: usize) -> impl Iterator<Item = bool> + '_ {
-        let (i, r) = (i as i64, r as i64);
-        [(i - 1, r), (i + 1, r), (i, r - 1), (i, r + 1)].into_iter().filter_map(move |(a, b)| {
-            self.get(a, b)?;
-            Some(self.accent[a as usize][b as usize])
-        })
-    }
-
     /// A lone cell (see [`is_lone`]) takes its neighbours' most common level,
     /// the one nearest its own on a tie. Returns whether anything changed.
     fn despeckle(&mut self) -> bool {
         let mut changed = false;
-        for i in 0..self.levels.len() {
-            for r in 0..self.levels[i].len() {
-                let Some(level) = self.levels[i][r] else { continue };
-                if self.accent[i][r] {
-                    continue;
-                }
-                let ns: Vec<u8> = self.neighbours(i, r).collect();
-                if !is_lone(level, &ns) {
-                    continue;
-                }
-                let pick = (0..LEVELS)
-                    .max_by_key(|&l| (ns.iter().filter(|&&n| n == l).count(), std::cmp::Reverse(l.abs_diff(level))))
-                    .unwrap_or(level);
-                self.levels[i][r] = Some(pick);
-                changed = true;
+        for i in 0..self.cells.len() {
+            let p = self.cells[i];
+            let level = self.level[&p];
+            let ns: Vec<u8> = self.neighbours(p).collect();
+            if !is_lone(level, &ns) {
+                continue;
             }
+            let pick = (0..LEVELS)
+                .max_by_key(|&l| (ns.iter().filter(|&&n| n == l).count(), std::cmp::Reverse(l.abs_diff(level))))
+                .unwrap_or(level);
+            self.level.insert(p, pick);
+            changed = true;
         }
         changed
     }
@@ -204,25 +245,18 @@ impl Grid {
 
     fn stats(&self) -> WeatheringStats {
         let mut s = WeatheringStats::default();
-        for i in 0..self.levels.len() {
-            for r in 0..self.levels[i].len() {
-                let Some(level) = self.levels[i][r] else { continue };
-                s.levels[level as usize] += 1;
-                if self.accent[i][r] {
-                    continue;
+        for &p in &self.cells {
+            let level = self.level[&p];
+            s.levels[level as usize] += 1;
+            // Each pair once: the +x, +y, +z neighbours only.
+            for d in [NEIGHBOURS[0], NEIGHBOURS[2], NEIGHBOURS[4]] {
+                if self.level.get(&(p + d)).is_some_and(|n| n.abs_diff(level) > 1) {
+                    s.skips += 1;
                 }
-                // Count each skip once: right and up neighbours only.
-                for (a, b) in [(i as i64 + 1, r as i64), (i as i64, r as i64 + 1)] {
-                    if let Some(n) = self.get(a, b) {
-                        if !self.accent[a as usize][b as usize] && n.abs_diff(level) > 1 {
-                            s.skips += 1;
-                        }
-                    }
-                }
-                let ns: Vec<u8> = self.neighbours(i, r).collect();
-                if is_lone(level, &ns) {
-                    s.isolated += 1;
-                }
+            }
+            let ns: Vec<u8> = self.neighbours(p).collect();
+            if is_lone(level, &ns) {
+                s.isolated += 1;
             }
         }
         s
@@ -256,6 +290,84 @@ fn hash01(seed: u32, x: i32, y: i32, z: i32) -> f32 {
     (h & 0xFFFF) as f32 / 65535.0
 }
 
+/// The boosts that come from the walls' structure, per cell: drips under
+/// windows and edge wear by wall ends and openings. Cells off every wall
+/// (roofs) get neither.
+#[derive(Default)]
+struct Boosts {
+    drip: HashMap<Point3D, f32>,
+    edge: HashMap<Point3D, f32>,
+    /// Added to every cell's wear and wetness: how exposed the cells are
+    /// beyond a house wall under eaves (0 for a house).
+    exposure: f32,
+}
+
+impl Boosts {
+    fn from_walls(walls: &WallSegments, seed: u32) -> Self {
+        let mut b = Boosts::default();
+        for seg in &walls.segments {
+            let cells = segment_cells(seg);
+            let len = cells.len() as i64;
+            if len == 0 {
+                continue;
+            }
+            let top = (seg.height + seg.knee) as i64;
+            let at = |idx: i64, ry: i64| Point3D::new(cells[idx as usize].x, seg.base_y + ry as i32, cells[idx as usize].y);
+
+            // Edge: Chebyshev distance to the nearest wall end or opening
+            // (1 = touching), over the storey's rows plus the beam and sill
+            // rows either side.
+            for idx in 0..len {
+                for ry in -1..=top + 1 {
+                    let mut d = (idx.min(len - 1 - idx) + 1) as f32;
+                    for o in &seg.openings {
+                        let (x0, x1) = (o.offset as i64, (o.offset + o.width) as i64 - 1);
+                        let (y0, y1) = (o.y_offset as i64, (o.y_offset + o.height) as i64 - 1);
+                        let dx = (x0 - idx).max(idx - x1).max(0);
+                        let dy = (y0 - ry).max(ry - y1).max(0);
+                        if dx == 0 && dy == 0 {
+                            continue; // inside the opening itself
+                        }
+                        d = d.min(dx.max(dy) as f32);
+                    }
+                    let edge = EDGE_WEIGHT * (1.0 - (d - 1.0) / EDGE_CELLS).clamp(0.0, 1.0);
+                    if edge > 0.0 {
+                        let e = b.edge.entry(at(idx, ry)).or_insert(0.0);
+                        *e = e.max(edge);
+                    }
+                }
+            }
+
+            // Drip: rows under every window sill, fading over a length rolled
+            // per window (2 or 3) and running on below the storey into the
+            // foundation, with a soft edge: full under the sill's middle,
+            // fading over two columns further out, so the stain grades into
+            // the wall instead of standing as a hard column the no-skip pass
+            // would flatten.
+            for o in seg.openings.iter().filter(|o| matches!(o.kind, OpeningKind::Window(_))) {
+                let anchor = cells[o.offset as usize];
+                let length = 2 + (hash01(seed, anchor.x, seg.base_y, anchor.y) * 2.0) as i64;
+                let centre = o.offset as f32 + (o.width as f32 - 1.0) / 2.0;
+                for k in 1..=length {
+                    let ry = o.y_offset as i64 - k;
+                    let core = if k > 1 { 0.5 } else { o.width as f32 / 2.0 - 0.5 };
+                    let fall = 1.0 - (k - 1) as f32 / length as f32;
+                    for idx in (o.offset as i64 - 3).max(0)..(o.offset as i64 + o.width as i64 + 3).min(len) {
+                        let off = ((idx as f32 - centre).abs() - core).max(0.0);
+                        let across = (1.0 - off / 2.0).clamp(0.0, 1.0);
+                        let drip = DRIP_WEIGHT * across * fall;
+                        if drip > 0.0 {
+                            let e = b.drip.entry(at(idx, ry)).or_insert(0.0);
+                            *e = e.max(drip);
+                        }
+                    }
+                }
+            }
+        }
+        b
+    }
+}
+
 /// The per-house inputs to the score.
 pub struct WeatherField {
     age: f32,
@@ -263,173 +375,315 @@ pub struct WeatherField {
     noise: Perlin,
     /// Floor surface of the ground storey: rising damp is measured from here.
     ground_y: i32,
+    /// Per-column ground (lowest cell of the column), used for rising damp in
+    /// place of `ground_y` when set: a garden wall on a slope is damp at its
+    /// own foot all along.
+    column_ground: Option<HashMap<(i32, i32), i32>>,
+    /// The biome's base wetness (`Climate::base_wetness`).
+    base_wet: f32,
 }
 
 impl WeatherField {
-    pub fn new(level: Weathering, seed: u32, ground_y: i32) -> Self {
-        WeatherField { age: level.age(), seed, noise: Perlin::new(seed), ground_y }
+    pub fn new(level: Weathering, seed: u32, ground_y: i32, base_wet: f32) -> Self {
+        WeatherField { age: level.age(), seed, noise: Perlin::new(seed), ground_y, column_ground: None, base_wet }
     }
 
-    /// How high rising damp reaches at this column.
-    fn damp_rows(&self, p: Point3D) -> f32 {
+    /// The baseline: low-frequency noise everywhere, `0..=BASELINE_MAX`.
+    fn baseline(&self, p: Point3D) -> f32 {
+        let f = BASELINE_FREQ;
+        // Two octaves; the second only roughens the outline.
+        let n = self.noise.get([p.x as f64 * f, p.y as f64 * f * 0.75, p.z as f64 * f])
+            + 0.35 * self.noise.get([p.x as f64 * f * 2.3 + 17.0, p.y as f64 * f * 1.7, p.z as f64 * f * 2.3 - 9.0]);
+        BASELINE_MAX * smoothstep(BASELINE_LO, BASELINE_HI, n as f32)
+    }
+
+    /// Rising damp at a cell: by height above the ground floor, reaching a
+    /// height that varies along the wall, and only along some stretches.
+    fn damp(&self, p: Point3D) -> f32 {
         let f = DAMP_FREQ;
         let n = self.noise.get([p.x as f64 * f + 101.0, 0.5, p.z as f64 * f - 53.0]) as f32;
-        let t = (n * 1.4 + 0.5).clamp(0.0, 1.0);
-        DAMP_ROWS_MIN + t * (DAMP_ROWS_MAX - DAMP_ROWS_MIN)
-    }
-
-    /// Whether rising damp shows at this column at all (0..1).
-    fn damp_patch(&self, p: Point3D) -> f32 {
+        let rows = DAMP_ROWS_MIN + (n * 1.4 + 0.5).clamp(0.0, 1.0) * (DAMP_ROWS_MAX - DAMP_ROWS_MIN);
         let f = DAMP_PATCH_FREQ;
-        let n = self.noise.get([p.x as f64 * f - 211.0, 7.5, p.z as f64 * f + 89.0]) as f32;
-        smoothstep(DAMP_PATCH_LO, DAMP_PATCH_HI, n)
+        let patch = smoothstep(
+            DAMP_PATCH_LO,
+            DAMP_PATCH_HI,
+            self.noise.get([p.x as f64 * f - 211.0, 7.5, p.z as f64 * f + 89.0]) as f32,
+        );
+        let ground = self.column_ground.as_ref().and_then(|g| g.get(&(p.x, p.z)).copied()).unwrap_or(self.ground_y);
+        let h = (p.y - ground) as f32;
+        DAMP_WEIGHT * (1.0 - (h + 0.5) / rows).clamp(0.0, 1.0) * patch
     }
 
-    fn blob(&self, p: Point3D) -> f32 {
-        let f = BLOB_FREQ;
-        // Two octaves; the second only roughens the outline.
-        let n = self.noise.get([p.x as f64 * f, p.y as f64 * f * 1.4, p.z as f64 * f])
-            + 0.35 * self.noise.get([p.x as f64 * f * 2.3 + 17.0, p.y as f64 * f * 3.0, p.z as f64 * f * 2.3 - 9.0]);
-        smoothstep(BLOB_LO, BLOB_HI, n as f32)
+    /// Wear at a cell: baseline noise, edge wear and drip streaking, `0..=1`.
+    fn wear(&self, p: Point3D, boosts: &Boosts) -> f32 {
+        let raw = self.baseline(p)
+            + boosts.exposure
+            + boosts.edge.get(&p).copied().unwrap_or(0.0)
+            + boosts.drip.get(&p).copied().unwrap_or(0.0);
+        let jitter = (hash01(self.seed.wrapping_add(1), p.x, p.y, p.z) - 0.5) * 2.0 * JITTER;
+        (self.age * raw.min(1.0) + jitter * self.age.min(1.0)).clamp(0.0, 1.0)
     }
 
-    /// The level grid of one wall, `mask(idx, ry)` saying which cells take
-    /// weathering at all.
-    fn grid(&self, seg: &WallSegment, cells: &[Point2D], mask: impl Fn(usize, u32) -> bool) -> Grid {
-        let rows = seg.infill_rows().max().map_or(0, |r| r as usize + 1);
-        let len = cells.len();
-        let mut levels = vec![vec![None; rows]; len];
-        let mut accent = vec![vec![false; rows]; len];
+    /// Wetness at a cell, `-1..=1`: the biome's base, signed noise, rising
+    /// damp and drips (wet), height and open sky (dry). `top` is the house's
+    /// highest cell.
+    fn wet(&self, p: Point3D, boosts: &Boosts, top: i32, open_sky: bool) -> f32 {
+        let f = WET_FREQ;
+        let n = self.noise.get([p.x as f64 * f - 377.0, p.y as f64 * f * WET_Y_STRETCH + 41.0, p.z as f64 * f + 263.0]) as f32;
+        let frac = (p.y - self.ground_y) as f32 / ((top - self.ground_y).max(1) as f32);
+        // Water from the ground and the sills scales with the climate too: an
+        // arid house's base barely gets damp, a jungle house's soaks.
+        let moisture = (1.0 + MOISTURE_CLIMATE * self.base_wet).clamp(0.0, 2.0);
+        let raw = self.base_wet
+            + boosts.exposure
+            + WET_NOISE * n
+            + moisture * (self.damp(p) + DRIP_WET_SHARE * boosts.drip.get(&p).copied().unwrap_or(0.0))
+            - DRY_HEIGHT * smoothstep(DRY_FROM, 1.0, frac)
+            - if open_sky { DRY_SKY } else { 0.0 };
+        let jitter = (hash01(self.seed.wrapping_add(4), p.x, p.y, p.z) - 0.5) * 2.0 * JITTER;
+        (self.age * raw.clamp(-1.0, 1.0) + jitter * self.age.min(1.0)).clamp(-1.0, 1.0)
+    }
 
-        let windows: Vec<_> = seg.openings.iter().filter(|o| matches!(o.kind, OpeningKind::Window(_))).collect();
-
-        for (idx, cell) in cells.iter().enumerate() {
-            for ry in seg.infill_rows() {
-                if is_inside_opening(&seg.openings, idx as u32, ry) || !mask(idx, ry) {
-                    continue;
-                }
-                let y = seg.base_y + ry as i32;
-                let p = Point3D::new(cell.x, y, cell.y);
-
-                let h = (y - self.ground_y).max(0) as f32;
-                let damp = self.damp_rows(p);
-                let base = (1.0 - (h + 0.5) / damp).clamp(0.0, 1.0) * self.damp_patch(p);
-
-                // Distance (Chebyshev, in cells) to the nearest wall end or
-                // opening; 1 = touching.
-                let mut d = (idx.min(len - 1 - idx) + 1) as f32;
-                for o in &seg.openings {
-                    let (x0, x1) = (o.offset as i64, (o.offset + o.width) as i64 - 1);
-                    let (y0, y1) = (o.y_offset as i64, (o.y_offset + o.height) as i64 - 1);
-                    let dx = (x0 - idx as i64).max(idx as i64 - x1).max(0);
-                    let dy = (y0 - ry as i64).max(ry as i64 - y1).max(0);
-                    d = d.min(dx.max(dy) as f32);
-                }
-                let edge = EDGE_WEIGHT * (1.0 - (d - 1.0) / EDGE_CELLS).clamp(0.0, 1.0);
-
-                // Drip: rows under a window sill, fading over a length rolled
-                // per window (2 or 3), narrowing to the middle on wide windows.
-                let mut drip: f32 = 0.0;
-                for o in &windows {
-                    if ry >= o.y_offset || (idx as u32) < o.offset || idx as u32 >= o.offset + o.width {
-                        continue;
-                    }
-                    let k = (o.y_offset - ry) as f32; // 1 = right under the sill
-                    let anchor = cells[o.offset as usize];
-                    let length = 2.0 + (hash01(self.seed, anchor.x, seg.base_y, anchor.y) * 2.0).floor();
-                    if k > length {
-                        continue;
-                    }
-                    let centre = o.offset as f32 + (o.width as f32 - 1.0) / 2.0;
-                    if k > 1.0 && (idx as f32 - centre).abs() > 0.5 {
-                        continue;
-                    }
-                    drip = drip.max(DRIP_WEIGHT * (1.0 - (k - 1.0) / length));
-                }
-
-                let blob = self.blob(p);
-                let union = 1.0 - (1.0 - base) * (1.0 - edge) * (1.0 - drip) * (1.0 - blob);
-                let jitter = (hash01(self.seed.wrapping_add(1), p.x, p.y, p.z) - 0.5) * 2.0 * JITTER;
-                let score = self.age * union + jitter * self.age.min(1.0);
-
-                let level = THRESHOLDS.iter().filter(|&&t| score >= t).count() as u8;
-                levels[idx][ry as usize] = Some(level);
-                accent[idx][ry as usize] = drip > 0.0 && drip >= base.max(edge).max(blob);
-            }
-        }
-        let mut grid = Grid { levels, accent };
-        grid.smooth();
-        grid
+    /// Score every shell cell for wear and wetness, then level and smooth
+    /// wear, wet and dry separately: `(wear, wet, dry, scores)`.
+    fn levels(&self, shell: &[Point3D], boosts: &Boosts) -> (Levels, Levels, Levels, Vec<CellScore>) {
+        let mut cells = shell.to_vec();
+        cells.sort_by_key(|p| (p.x, p.y, p.z));
+        cells.dedup();
+        let set: HashSet<Point3D> = cells.iter().copied().collect();
+        let top = cells.iter().map(|p| p.y).max().unwrap_or(self.ground_y);
+        let up = Point3D::new(0, 1, 0);
+        let scores: Vec<CellScore> = cells
+            .iter()
+            .map(|&p| CellScore { pos: p, wear: self.wear(p, boosts), wet: self.wet(p, boosts, top, !set.contains(&(p + up))) })
+            .collect();
+        let cut = |s: f32| THRESHOLDS.iter().filter(|&&t| s >= t).count() as u8;
+        let levels = |f: &dyn Fn(&CellScore) -> f32| {
+            let mut l = Levels { cells: cells.clone(), level: scores.iter().map(|c| (c.pos, cut(f(c)))).collect() };
+            l.smooth();
+            l
+        };
+        let wear = levels(&|c| c.wear);
+        let wet = levels(&|c| c.wet);
+        let dry = levels(&|c| -c.wet);
+        (wear, wet, dry, scores)
     }
 }
 
-/// The ramp step for a level on a ramp of `len` steps: every level on a full
-/// three-step ramp, only the top level reaching the weathered end of a
-/// two-step one.
+/// The darkening step for a level on a ramp of `len` steps: one step per
+/// level as far as the ramp goes (a three-step ramp keeps its last step at the
+/// deep level), and a two-step ramp only takes its weathered step from the
+/// weathered level up, so it stays rare.
 fn ramp_index(level: u8, len: usize) -> usize {
-    level as usize * len.saturating_sub(1) / (LEVELS as usize - 1)
+    let steps = len.saturating_sub(1);
+    if steps >= 2 {
+        (level as usize).min(steps)
+    } else if level >= 2 {
+        steps
+    } else {
+        0
+    }
 }
 
-/// Repaint the infill of every wall with its weathering ramp. Only cells in
-/// `infill_cells` (what the infill pass placed) are touched, minus `covered`: cells
-/// placed over the infill since (frame, roof, veranda). Returns the pattern
-/// counts.
-pub async fn weather_walls(
-    ctx: &mut BuildCtx<'_>,
-    wall_segs: &WallSegments,
-    ground_infill: &WallInfill,
-    upper_infill: &WallInfill,
-    level: Weathering,
-    infill_cells: &HashSet<Point3D>,
-    covered: &HashSet<Point3D>,
-) -> WeatheringStats {
-    let mut stats = WeatheringStats::default();
-    if level == Weathering::None {
-        return stats;
+/// The wet or dry step for a level: one step per level as far as the
+/// `wetter` / `drier` chain goes, so even a two-step chain shows from the
+/// first level.
+fn moisture_index(level: u8, len: usize) -> usize {
+    (level as usize).min(len.saturating_sub(1))
+}
+
+/// Forms weathering may swap: single blocks whose shape a ramp step keeps.
+/// Doors are two blocks (halves could end up different materials), signs and
+/// shelves carry text or items.
+fn swappable(form: BlockForm) -> bool {
+    matches!(
+        form,
+        BlockForm::Block
+            | BlockForm::Stairs
+            | BlockForm::Slab
+            | BlockForm::Wall
+            | BlockForm::Fence
+            | BlockForm::FenceGate
+            | BlockForm::Pillar
+            | BlockForm::Trapdoor
+            | BlockForm::Button
+            | BlockForm::PressurePlate
+            | BlockForm::Chiseled
+            | BlockForm::Wood
+            | BlockForm::Log
+    )
+}
+
+/// A weatherable block's material: its wear (`more_worn`), wet (`wetter`) and
+/// dry (`drier`) ramps, each starting at the material itself, and the block's
+/// form.
+#[derive(Clone)]
+struct Ramps {
+    wear: Vec<MaterialId>,
+    wet: Vec<MaterialId>,
+    dry: Vec<MaterialId>,
+    form: BlockForm,
+}
+
+/// Which material a placed block belongs to and in what form, for the ones
+/// that weather: the first material (by id) holding the block that has a
+/// ramp of more than one step either way. Cached per block id.
+struct RampIndex<'a> {
+    materials: &'a HashMap<MaterialId, Material>,
+    ids: Vec<&'a MaterialId>,
+    cache: HashMap<BlockID, Option<Ramps>>,
+}
+
+impl<'a> RampIndex<'a> {
+    fn new(materials: &'a HashMap<MaterialId, Material>) -> Self {
+        let mut ids: Vec<&MaterialId> = materials.keys().collect();
+        ids.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        RampIndex { materials, ids, cache: HashMap::default() }
     }
-    let editor: &Editor = &*ctx.editor;
-    let data = ctx.data;
-    let palette = ctx.palette;
-    let Some(ground_y) = wall_segs.segments_on_floor(0).map(|s| s.base_y).min() else {
-        return stats;
-    };
-    let field = WeatherField::new(level, ctx.rng.next_i64() as u32, ground_y);
-    let mut ramps: HashMap<MaterialId, Vec<MaterialId>> = HashMap::default();
-    let mut placer = Placer::new(&data.materials, &mut *ctx.rng);
 
-    for seg in &wall_segs.segments {
-        let cells = segment_cells(seg);
-        let infill = if seg.floor == 0 { ground_infill } else { upper_infill };
-        let roles = infill.cell_roles(seg, cells.len());
-        let grid = field.grid(seg, &cells, |idx, ry| roles(idx, ry).is_some());
-        stats.add(&grid.stats());
-
-        for (idx, cell) in cells.iter().enumerate() {
-            for ry in seg.infill_rows() {
-                let Some(level) = grid.levels[idx][ry as usize] else { continue };
-                let point = Point3D::new(cell.x, seg.base_y + ry as i32, cell.y);
-                if level == 0 || !infill_cells.contains(&point) || covered.contains(&point) {
-                    continue; // clean cells already hold the base material
-                }
-                let Some(base) = roles(idx, ry).and_then(|role| palette.get_material(role)) else { continue };
-                let ramp = ramps.entry(base.clone()).or_insert_with(|| Material::ramp(base, &data.materials));
-                let step = &ramp[ramp_index(level, ramp.len())];
-                if step != base {
-                    placer.place_block_forced(editor, point, step, BlockForm::Block, None, None).await;
-                }
-            }
+    fn lookup(&mut self, id: &BlockID) -> Option<Ramps> {
+        if !self.cache.contains_key(id) {
+            let found = self.ids.iter().find_map(|mid| {
+                let form = self.materials[*mid].get_form(id)?;
+                let wear = Material::ramp(mid, self.materials);
+                let wet = Material::wetter_ramp(mid, self.materials);
+                let dry = Material::drier_ramp(mid, self.materials);
+                ((wear.len() > 1 || wet.len() > 1 || dry.len() > 1) && swappable(form))
+                    .then_some(Ramps { wear, wet, dry, form })
+            });
+            self.cache.insert(id.clone(), found);
         }
+        self.cache[id].clone()
     }
-    stats
+}
+
+/// Weather the house's exterior `shell` (build-area local cells placed by its
+/// foundation, walls, frame, roof, veranda and openings), starting from the
+/// biome's `base_wet` (`Climate::base_wetness`). Returns the pattern counts
+/// and every shell cell's scores.
+pub async fn weather_house(
+    ctx: &mut BuildCtx<'_>,
+    walls: &WallSegments,
+    level: Weathering,
+    base_wet: f32,
+    shell: &[Point3D],
+) -> WeatheringOutput {
+    if level == Weathering::None {
+        return WeatheringOutput::default();
+    }
+    let Some(ground_y) = walls.segments_on_floor(0).map(|s| s.base_y).min() else {
+        return WeatheringOutput::default();
+    };
+    let seed = ctx.rng.next_i64() as u32;
+    let boosts = Boosts::from_walls(walls, seed);
+    let editor: &Editor = &*ctx.editor;
+    weather(editor, &ctx.data.materials, &mut *ctx.rng, WeatherField::new(level, seed, ground_y, base_wet), &boosts, shell).await
+}
+
+/// Weather any placed `cells` (build-area local) that aren't a house, such as
+/// a garden wall, with the same wear and wetness field as [`weather_house`]
+/// but without its window and edge boosts. `exposure` is added to every
+/// cell's wear and wetness: [`FREESTANDING_EXPOSURE`] for a wall with no eaves
+/// over it, 0 for something as sheltered as a house wall. Rising damp is measured from each
+/// column's lowest cell (the wall's own foot, along a slope too). `seed`
+/// fixes the noise; draws come from `rng`. Returns the pattern counts and
+/// every cell's scores.
+pub async fn weather_cells(
+    editor: &Editor,
+    materials: &HashMap<MaterialId, Material>,
+    rng: &mut RNG,
+    seed: u32,
+    level: Weathering,
+    base_wet: f32,
+    exposure: f32,
+    cells: &[Point3D],
+) -> WeatheringOutput {
+    let Some(ground_y) = cells.iter().map(|p| p.y).min() else {
+        return WeatheringOutput::default();
+    };
+    if level == Weathering::None {
+        return WeatheringOutput::default();
+    }
+    let mut column_ground: HashMap<(i32, i32), i32> = HashMap::default();
+    for p in cells {
+        let g = column_ground.entry((p.x, p.z)).or_insert(p.y);
+        *g = (*g).min(p.y);
+    }
+    let field = WeatherField { column_ground: Some(column_ground), ..WeatherField::new(level, seed, ground_y, base_wet) };
+    weather(editor, materials, rng, field, &Boosts { exposure, ..Default::default() }, cells).await
+}
+
+/// The shared pass: score `shell`, level and smooth, then swap each block
+/// along the ramp its levels pick.
+async fn weather(
+    editor: &Editor,
+    materials: &HashMap<MaterialId, Material>,
+    rng: &mut RNG,
+    field: WeatherField,
+    boosts: &Boosts,
+    shell: &[Point3D],
+) -> WeatheringOutput {
+    let mut out = WeatheringOutput::default();
+    // Air (cut openings, cleared headroom) isn't part of the shell.
+    let shell: Vec<Point3D> = shell
+        .iter()
+        .copied()
+        .filter(|&p| editor.placed_block(p).is_some_and(|b| !b.id.is_air()))
+        .collect();
+    let (wear, wet, dry, scores) = field.levels(&shell, boosts);
+    out.stats = wear.stats();
+    out.scores = scores;
+
+    #[derive(PartialEq)]
+    enum Kind {
+        Wear,
+        Wet,
+        Dry,
+    }
+    let mut index = RampIndex::new(materials);
+    for &p in &wear.cells {
+        let (w, m, d) = (wear.level[&p], wet.level[&p], dry.level[&p]);
+        if w == 0 && m == 0 && d == 0 {
+            continue;
+        }
+        let Some(block) = editor.placed_block(p) else { continue };
+        let Some(ramps) = index.lookup(&block.id) else { continue };
+        // Wet wins where the material can go damp, then wear, then dry.
+        let (ramp, target, kind) = if m > 0 && ramps.wet.len() > 1 {
+            (&ramps.wet, moisture_index(m, ramps.wet.len()), Kind::Wet)
+        } else if w > 0 && ramps.wear.len() > 1 {
+            (&ramps.wear, ramp_index(w, ramps.wear.len()), Kind::Wear)
+        } else if w == 0 && d > 0 && ramps.dry.len() > 1 {
+            (&ramps.dry, moisture_index(d, ramps.dry.len()), Kind::Dry)
+        } else {
+            continue;
+        };
+        // The highest step at or below the level's that has this shape.
+        let Some(step) = (1..=target).rev().map(|i| &ramp[i]).find(|m| materials[*m].has_form(&ramps.form)) else {
+            continue;
+        };
+        let Some(id) = materials[step].get_block(&ramps.form, &mut *rng).cloned() else { continue };
+        if id == block.id {
+            continue;
+        }
+        editor.place_block_forced(&Block { id, state: block.state.clone(), data: block.data.clone() }, p).await;
+        out.stats.changed += 1;
+        out.stats.bleached += u32::from(kind == Kind::Dry);
+        out.stats.wetted += u32::from(kind == Kind::Wet);
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geometry::Cardinal;
-    use crate::generator::buildings_v2::walls::{Opening, WindowStyle};
+    use crate::geometry::{Cardinal, Point2D};
+    use crate::generator::buildings_v2::walls::{Opening, WallSegment, WindowStyle};
 
-    fn wall(len: i32, openings: Vec<Opening>) -> (WallSegment, Vec<Point2D>) {
+    /// A straight wall along x with one window, and its shell: every cell of
+    /// its four rows, minus the window.
+    fn wall(len: i32, window_width: u32) -> (WallSegments, Vec<Point3D>) {
+        let window = Opening { kind: OpeningKind::Window(WindowStyle::Wide), offset: 2, width: window_width, height: 2, y_offset: 1 };
         let seg = WallSegment {
             start: Point2D::new(0, 0),
             end: Point2D::new(len - 1, 0),
@@ -441,55 +695,109 @@ mod tests {
             height: 4,
             knee: 0,
             length: len,
-            openings,
+            openings: vec![window],
         };
-        let cells = (0..len).map(|x| Point2D::new(x, 0)).collect();
-        (seg, cells)
-    }
-
-    fn window(offset: u32, width: u32) -> Opening {
-        Opening { kind: OpeningKind::Window(WindowStyle::Wide), offset, width, height: 2, y_offset: 1 }
+        let shell = (0..len)
+            .flat_map(|x| (0..4).map(move |r| (x, r)))
+            .filter(|&(x, r)| !(x >= 2 && x < 2 + window_width as i32 && (1..3).contains(&r)))
+            .map(|(x, r)| Point3D::new(x, 64 + r, 0))
+            .collect();
+        (WallSegments { segments: vec![seg] }, shell)
     }
 
     #[test]
     fn ramp_index_spreads_levels_over_any_ramp() {
-        assert_eq!((0..3).map(|l| ramp_index(l, 3)).collect::<Vec<_>>(), [0, 1, 2]);
-        assert_eq!((0..3).map(|l| ramp_index(l, 2)).collect::<Vec<_>>(), [0, 0, 1]);
-        assert_eq!((0..3).map(|l| ramp_index(l, 1)).collect::<Vec<_>>(), [0, 0, 0]);
+        assert_eq!((0..4).map(|l| ramp_index(l, 4)).collect::<Vec<_>>(), [0, 1, 2, 3]);
+        assert_eq!((0..4).map(|l| ramp_index(l, 3)).collect::<Vec<_>>(), [0, 1, 2, 2]);
+        assert_eq!((0..4).map(|l| ramp_index(l, 2)).collect::<Vec<_>>(), [0, 0, 1, 1]);
+        assert_eq!((0..4).map(|l| ramp_index(l, 1)).collect::<Vec<_>>(), [0, 0, 0, 0]);
+        assert_eq!((0..4).map(|l| moisture_index(l, 2)).collect::<Vec<_>>(), [0, 1, 1, 1]);
     }
 
     #[test]
     fn none_leaves_walls_clean() {
-        let (seg, cells) = wall(12, vec![window(4, 2)]);
-        let field = WeatherField::new(Weathering::None, 7, 64);
-        let s = field.grid(&seg, &cells, |_, _| true).stats();
-        assert_eq!(s.levels[1] + s.levels[2], 0);
+        let (walls, shell) = wall(12, 2);
+        let field = WeatherField::new(Weathering::None, 7, 64, -0.2);
+        let (wear, wet, dry, _) = field.levels(&shell, &Boosts::from_walls(&walls, 7));
+        for l in [wear, wet, dry] {
+            assert_eq!(l.stats().levels[0] as usize, l.cells.len());
+        }
     }
 
     #[test]
     fn heavy_walls_have_no_skips_or_lone_cells() {
-        let mut total = WeatheringStats::default();
-        for seed in 0..200u32 {
-            let (seg, cells) = wall(5 + (seed % 14) as i32, vec![window(2, 1 + seed % 2)]);
+        let mut total = [0u32; LEVELS as usize];
+        for seed in 0..300u32 {
+            let (walls, shell) = wall(5 + (seed % 14) as i32, 1 + seed % 2);
             for level in [Weathering::Light, Weathering::Heavy] {
-                let field = WeatherField::new(level, seed, 64);
-                let s = field.grid(&seg, &cells, |_, _| true).stats();
-                assert_eq!(s.skips, 0, "seed {seed} {level:?}: {s:?}");
-                assert_eq!(s.isolated, 0, "seed {seed} {level:?}: {s:?}");
-                total.add(&s);
+                let field = WeatherField::new(level, seed, 64, 0.0);
+                let (wear, wet, dry, _) = field.levels(&shell, &Boosts::from_walls(&walls, seed));
+                for s in [wear.stats(), wet.stats(), dry.stats()] {
+                    assert_eq!(s.skips, 0, "seed {seed} {level:?}: {s:?}");
+                    assert_eq!(s.isolated, 0, "seed {seed} {level:?}: {s:?}");
+                }
+                let s = wear.stats();
+                for k in 0..LEVELS as usize {
+                    total[k] += s.levels[k];
+                }
             }
         }
-        // Clean stays the majority and the darkest level the smallest.
-        let [a, b, c] = total.levels;
-        assert!(a > b && b > c && c > 0, "{total:?}");
+        // Clean stays the majority and each deeper level is rarer.
+        let [a, b, c, d] = total;
+        assert!(a > b && b > c && c >= d && c > 0, "{total:?}");
     }
 
     #[test]
-    fn base_row_weathers_most() {
-        let (seg, cells) = wall(16, vec![]);
-        let field = WeatherField::new(Weathering::Heavy, 3, 64);
-        let g = field.grid(&seg, &cells, |_, _| true);
-        let mean = |r: usize| g.levels.iter().map(|col| col[r].unwrap() as f32).sum::<f32>() / 16.0;
-        assert!(mean(0) > mean(3), "row 0 {} vs row 3 {}", mean(0), mean(3));
+    fn windows_raise_the_cells_under_them() {
+        // Averaged over many seeds, the cell under a sill scores higher than
+        // the same row away from any window.
+        let (mut under, mut away) = (0.0f32, 0.0f32);
+        for seed in 0..200u32 {
+            let (walls, shell) = wall(16, 1);
+            let (_, _, _, scores) = WeatherField::new(Weathering::Heavy, seed, 64, 0.0).levels(&shell, &Boosts::from_walls(&walls, seed));
+            let at = |x: i32| scores.iter().find(|c| c.pos.x == x && c.pos.y == 64).unwrap().wear;
+            under += at(2);
+            away += at(10);
+        }
+        assert!(under > away + 0.1 * 200.0, "under {under} vs away {away}");
+    }
+
+    #[test]
+    fn drying_rises_towards_the_top() {
+        // Averaged over many seeds, the wall's top row is drier than its
+        // bottom row (damp at the base, height and sky at the top).
+        let (mut top, mut bottom) = (0.0f32, 0.0f32);
+        for seed in 0..200u32 {
+            let (walls, shell) = wall(16, 1);
+            let (_, _, _, scores) = WeatherField::new(Weathering::Heavy, seed, 64, 0.0).levels(&shell, &Boosts::from_walls(&walls, seed));
+            let row = |y: i32| scores.iter().filter(|c| c.pos.y == y).map(|c| c.wet).sum::<f32>();
+            top += row(67);
+            bottom += row(64);
+        }
+        assert!(top < bottom, "top {top} vs bottom {bottom}");
+    }
+
+    #[test]
+    fn climate_moves_wet_and_dry_but_not_wear() {
+        // The same walls in an arid and a tropical biome: identical wear,
+        // more dry cells in the arid one, more wet cells in the tropical one.
+        let count = |base: f32| {
+            let (mut wear, mut wet, mut dry) = ([0u32; LEVELS as usize], 0u32, 0u32);
+            for seed in 0..200u32 {
+                let (walls, shell) = wall(16, 1);
+                let (w, m, d, _) = WeatherField::new(Weathering::Heavy, seed, 64, base).levels(&shell, &Boosts::from_walls(&walls, seed));
+                let (ws, ms, ds) = (w.stats(), m.stats(), d.stats());
+                for k in 0..LEVELS as usize {
+                    wear[k] += ws.levels[k];
+                }
+                wet += ms.levels[1..].iter().sum::<u32>();
+                dry += ds.levels[1..].iter().sum::<u32>();
+            }
+            (wear, wet, dry)
+        };
+        let (arid_wear, arid_wet, arid_dry) = count(-0.2);
+        let (trop_wear, trop_wet, trop_dry) = count(0.15);
+        assert_eq!(arid_wear, trop_wear);
+        assert!(arid_dry > trop_dry && trop_wet > arid_wet, "arid wet {arid_wet} dry {arid_dry}; tropical wet {trop_wet} dry {trop_dry}");
     }
 }

@@ -263,6 +263,13 @@ impl Editor {
         }
     }
 
+    /// The block this editor placed at a build-area-local cell (the key
+    /// `start_recording` reports), if any. Unlike `get_block` it never falls
+    /// back to the world.
+    pub fn placed_block(&self, local: Point3D) -> Option<Block> {
+        self.block_cache.borrow().get(&local).cloned()
+    }
+
     pub fn get_block(&self, point: Point3D) -> Block {
         if let Some(block) = self.block_cache.borrow().get(&(point - self.build_area.origin)) {
             return block.clone();

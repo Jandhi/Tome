@@ -59,7 +59,8 @@ pub enum GardenLayout {
 /// fence cell in town built as wall instead ([`plots::plan_walls`]: a walled
 /// garden's own line and any fence it shares with one), so where a wall and a
 /// fence would meet on one line the wall wins. Returns the layout, the rare
-/// feature built (if any) and whether it was walled.
+/// feature built (if any), whether it was walled, and the cells its wall
+/// placed (build-area local; empty without one), for the town's weathering.
 ///
 /// [`plots::plan_walls`]: crate::generator::city_houses::plots::plan_walls
 #[allow(clippy::too_many_arguments)]
@@ -80,7 +81,7 @@ pub async fn furnish_garden(
     walled: bool,
     walls: &HashSet<Point2D>,
     rng: &mut RNG,
-) -> (GardenLayout, Option<String>, bool) {
+) -> (GardenLayout, Option<String>, bool, Vec<Point3D>) {
     // A scarecrow guards the culture's own crops.
     let kit = &kit.with_crops(&style.crops);
     let world = editor.world();
@@ -255,7 +256,10 @@ pub async fn furnish_garden(
     // The boundary: a wall (`courtyard_wall`), or a cottage or bamboo fence
     // with its gate and sometimes a lantern on a corner.
     let wall_part: Vec<Point2D> = fence.iter().copied().filter(|c| walls.contains(c)).collect();
+    // The cells the wall placed, handed back for the town's weathering pass.
+    editor.start_recording();
     courtyard_wall(editor, &wall_part, walls, &inner_set, style, kit, salt, rng).await;
+    let wall_cells = editor.stop_recording();
     let post = style.fence.post.resolve(kit, rng);
     let gate_block = style.fence.gate.resolve(kit, rng);
     let mut lantern_done = style.fence.corner_lantern_chance.map_or(true, |p| !rng.percent(p));
@@ -707,7 +711,7 @@ pub async fn furnish_garden(
         let Some(h) = height_at(c) else { continue; };
         put(editor, c.x, h, c.y, tuft).await;
     }
-    (layout, special, walled)
+    (layout, special, walled, wall_cells)
 }
 
 /// One of a culture's tree species; a list of one takes no draw.
@@ -776,8 +780,8 @@ async fn courtyard_wall(
     // The wall's blocks, from the house's palette where the style names roles.
     let pier = wall.pier.resolve(kit, rng);
     let pier_cap = wall.pier_cap.resolve(kit, rng);
-    let base = (wall.base.0.resolve(kit, rng), wall.base.1.resolve(kit, rng));
-    let body = (wall.body.0.resolve(kit, rng), wall.body.1.resolve(kit, rng));
+    let base = wall.base.resolve(kit, rng);
+    let body = wall.body.resolve(kit, rng);
     let coping = wall.coping.resolve(kit, rng);
     let style = wall;
     let f = |c: Point2D, dx: i32, dz: i32| fence_set.contains(&(c + Point2D::new(dx, dz)));
@@ -796,9 +800,8 @@ async fn courtyard_wall(
             }
             continue;
         }
-        let worn = |y: i32| value_noise(Point2D::new(c.x + y * 7, c.y), 2, salt ^ 0x71) > 0.6;
-        put(editor, c.x, h, c.y, if worn(0) { &base.1 } else { &base.0 }).await;
-        put(editor, c.x, h + 1, c.y, if worn(1) { &body.1 } else { &body.0 }).await;
+        put(editor, c.x, h, c.y, &base).await;
+        put(editor, c.x, h + 1, c.y, &body).await;
         // The creeper: broad noise picks the patches, per-cell noise rags
         // their edges and leaves gaps.
         let grow = 0.65 * value_noise(c, 4, salt ^ 0x65) + 0.35 * hash01(c.x, c.y, salt ^ 0x67);

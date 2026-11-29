@@ -1,6 +1,8 @@
 {
     "id": "mossy_cobblestone",
-    "connections": {},
+    "connections": {
+        "more_worn": "tuff"
+    },
     "blocks": {
         "block": "minecraft:mossy_cobblestone",
         "stairs": "minecraft:mossy_cobblestone_stairs",

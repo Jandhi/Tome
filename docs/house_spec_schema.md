@@ -272,10 +272,10 @@ one (a settlement run prints a note when that happens).
   other cultures). Also a request: a core too small once inset builds plain.
 - `knee_wall`, `tall_top_floor`: alternative upper-storey proportions, off
   unless pinned.
-- `weathering` repaints a limited share of the wall infill with its material's
-  weathering ramp (patchy rising damp at the base, stains under windows, wear by
-  wall ends and openings, a few larger patches; see
-  docs/plans/house_weathering.md). `light` only reaches a ramp's middle step,
+- `weathering` repaints a limited share of the house's exterior (foundation,
+  walls, frame, roof, windows) with each block's weathering ramp: Perlin
+  patches everywhere, stronger under windows, at the damp base and by edges;
+  blocks without a ramp keep their look (see docs/plans/house_weathering.md). `light` only reaches a ramp's middle step,
   `heavy` its last. Off unless pinned while the look is reviewed.
 - `dormers` (on for medieval unless pinned `false`) asks for gable dormers (a plastered face with a two-high
   window under a small pitched roof) on the eaves of `{ gable: stairs }` and

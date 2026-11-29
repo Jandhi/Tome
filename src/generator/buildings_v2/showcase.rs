@@ -664,7 +664,8 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
         std::fs::write(out_dir.join(&plan_file), render_ascii(&blueprint))?;
 
         let closeup = render_house_closeups(&scene, house, origin, region, prefix, &out_dir, px, opts.lighting, &mut light)?;
-        let (renders, rooms_json) = (closeup.renders, closeup.rooms);
+        let (mut renders, rooms_json) = (closeup.renders, closeup.rooms);
+        renders.extend(render_weathering_heat(&scene, house, origin, region, prefix, &out_dir, px)?);
 
         let fp = house.footprint.bounds();
         let style = b.spec.palette.as_ref().and_then(|p| p.style.clone()).unwrap_or_default();
@@ -740,6 +741,96 @@ pub struct LightStats {
 
 /// What [`render_house_closeups`] wrote: its PNG names and one record per
 /// room view.
+/// Heat-map block for a cell's weathering scores, standing in for `block`
+/// (the block string there), in the order the pass applies them:
+/// - wet past a threshold: cyan, then blue;
+/// - else wear past one: orange worn, red weathered, purple deep;
+/// - else dry past one: light grey, then white (bleached);
+/// - else wear below the first threshold: green, lime, yellow (nearly worn).
+///
+/// Concrete, except glass, which turns stained glass of the colour (panes keep
+/// their state) so windows still read as windows.
+fn heat_block(wear: f32, wet: f32, block: &str) -> String {
+    let [worn, dark, deep] = super::walls::WEATHERING_THRESHOLDS;
+    let colour = if wet >= dark {
+        "blue"
+    } else if wet >= worn {
+        "cyan"
+    } else if wear >= deep {
+        "purple"
+    } else if wear >= dark {
+        "red"
+    } else if wear >= worn {
+        "orange"
+    } else if -wet >= dark {
+        "white"
+    } else if -wet >= worn {
+        "light_gray"
+    } else if wear < worn / 3.0 {
+        "green"
+    } else if wear < worn * 2.0 / 3.0 {
+        "lime"
+    } else {
+        "yellow"
+    };
+    let id = Scene::strip_state(block);
+    if id.ends_with("glass_pane") {
+        let state = &block[id.len()..];
+        format!("minecraft:{colour}_stained_glass_pane{state}")
+    } else if id.ends_with("glass") {
+        format!("minecraft:{colour}_stained_glass")
+    } else {
+        format!("minecraft:{colour}_concrete")
+    }
+}
+
+/// Heat-map renders of a weathered house: the iso and elevation views with
+/// every exterior-shell block (foundation, walls, frame, roof, windows)
+/// recoloured by its weathering score (`heat_block`), plus `<prefix>_heat.png`
+/// pairing each real iso view with its heat view. Nothing when weathering is
+/// off.
+fn render_weathering_heat(
+    scene: &Scene,
+    house: &HouseOutput,
+    origin: Point3D,
+    region: Rect3D,
+    prefix: &str,
+    out_dir: &std::path::Path,
+    px: u32,
+) -> anyhow::Result<Vec<String>> {
+    if house.weathering_scores.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut heat = scene.clone();
+    for c in &house.weathering_scores {
+        let p = c.pos + origin;
+        let block = scene.block_str(p).unwrap_or("minecraft:stone");
+        heat.insert(p, &heat_block(c.wear, c.wet, block));
+    }
+    let (Some(real), Some(g)) = (VoxelGrid::from_scene(scene, Some(region)), VoxelGrid::from_scene(&heat, Some(region))) else {
+        return Ok(Vec::new());
+    };
+    let mut names = Vec::new();
+    let mut sheet = Vec::new();
+    for cam in [IsoCamera::SouthEast, IsoCamera::NorthWest] {
+        let pm = render_iso_with(&g, cam, 2 * px, None)?;
+        let name = format!("{prefix}_heat_iso_{}.png", cam.tag());
+        pm.save_png(out_dir.join(&name))?;
+        names.push(name);
+        sheet.push(render_iso_with(&real, cam, 2 * px, None)?);
+        sheet.push(pm);
+    }
+    for side in ElevationSide::ALL {
+        let name = format!("{prefix}_heat_elev_{}.png", side.name());
+        render_elevation_with(&g, side, px, None)?.save_png(out_dir.join(&name))?;
+        names.push(name);
+    }
+    let name = format!("{prefix}_heat.png");
+    contact_sheet(&sheet, 2, 8)?.save_png(out_dir.join(&name))?;
+    names.push(name);
+    Ok(names)
+}
+
 pub struct Closeups {
     pub renders: Vec<String>,
     pub rooms: Vec<serde_json::Value>,
@@ -1128,7 +1219,8 @@ pub fn render_settlement_closeups(
         let lowest = ground.values().copied().min().unwrap_or(floor - 2);
         let region = Rect3D::from_points(Point3D::new(rmin.x, (lowest - 1).clamp(floor - 12, floor - 2), rmin.z), rmax);
         let closeups = render_house_closeups(&sub, &h.output, origin, region, &prefix, out_dir, px, None, &mut light)?;
-        println!("{prefix}: {} close-ups, {} room views", closeups.renders.len(), closeups.rooms.len());
+        let heat = render_weathering_heat(&sub, &h.output, origin, region, &prefix, out_dir, px)?;
+        println!("{prefix}: {} close-ups, {} room views, {} heat maps", closeups.renders.len(), closeups.rooms.len(), heat.len());
         rendered += 1;
     }
     Ok(rendered)

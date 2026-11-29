@@ -103,6 +103,19 @@ impl Climate {
         }
     }
 
+    /// How wet a house in this climate starts, for weathering (the signed
+    /// wetness score's base): arid houses start dry, so they bleach more and
+    /// grow moss less; tropical ones start damp. Wear doesn't depend on it.
+    pub fn base_wetness(self) -> f32 {
+        match self {
+            Climate::Arid => -0.2,
+            Climate::Temperate => 0.0,
+            Climate::Boreal => 0.05,
+            Climate::Water => 0.1,
+            Climate::Tropical | Climate::Bamboo | Climate::Cherry => 0.15,
+        }
+    }
+
     /// Per-cell culture weights `(medieval, japanese, desert)`. Arid → Desert,
     /// tropical/bamboo → Japanese (bamboo heavy), water → no vote, everything
     /// else → Medieval. Cherry never reaches the draw — [`select_culture`]

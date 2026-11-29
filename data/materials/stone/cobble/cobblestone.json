@@ -3,7 +3,8 @@
     "connections" : {
         "lighter" : "andesite",
         "darker" : "deepslate",
-        "more_worn" : "mossy_cobblestone"
+        "more_worn" : "tuff",
+        "wetter" : "mossy_cobblestone"
     },
     "blocks" : {
         "block" : "minecraft:cobblestone",
