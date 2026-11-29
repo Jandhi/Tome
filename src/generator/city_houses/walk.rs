@@ -1,10 +1,9 @@
 use crate::editor::Editor;
 use crate::generator::buildings_v2::footprint::{Footprint, Plot, SizeClass};
-use crate::generator::buildings_v2::walls::{DoorStyle, OpeningKind, WallSegments, segment_cells};
+use crate::generator::buildings_v2::exterior::{clear_door_slabs, door_front_cells};
 use crate::generator::buildings_v2::{BuildCtx, BuildingContext, Culture, HouseOutput, build_house};
 use crate::generator::buildings_v2::roof::RoofStyle;
 use crate::geometry::{Cardinal, Point2D, Rect2D};
-use crate::minecraft::Block;
 use crate::noise::RNG;
 
 use super::frontage::Frontage;
@@ -80,8 +79,8 @@ pub async fn walk_and_place(
         match build_house(ctx, footprint, &bctx, plot_bounds).await {
             Ok(house) => {
                 // Safety net: clear any road-slab lip a taller neighbouring road
-                // cell pokes into the two cells just outside each ground-floor door.
-                clear_door_thresholds(ctx.editor, &house.wall_segs).await;
+                // cell pokes into the doorway.
+                clear_door_slabs(ctx.editor, &door_front_cells(&house.wall_segs)).await;
                 mark_used(plot, &rect, SIDE_BUFFER_CELLS);
                 out.push(house);
                 cursor += front_width + SIDE_BUFFER_CELLS;
@@ -138,52 +137,6 @@ fn road_surface_top(editor: &Editor, cell: Point2D) -> Option<i32> {
         }
     }
     None
-}
-
-/// Is this a road-paving slab? Mirrors the placement integration test's filter:
-/// only clear stone/cobble/brick-family slabs, never a house's own (wooden)
-/// door-ramp slab.
-fn is_road_slab(block: &Block) -> bool {
-    let id = block.id.as_str();
-    id.contains("slab")
-        && (id.contains("cobble") || id.contains("stone") || id.contains("brick")
-            || id.contains("andesite") || id.contains("granite") || id.contains("diorite")
-            || id.contains("gravel"))
-}
-
-/// Safety pass after a house is placed: clear any road-slab lip sitting in the
-/// two cells directly outside each ground-floor door, at the sill and one above.
-/// The floor is already aligned to (and raised over) the road *directly* in front
-/// of the door, but a taller neighbouring road cell can still poke a half-block
-/// lip into the doorway — force air there so the threshold stays walkable.
-async fn clear_door_thresholds(editor: &Editor, wall_segs: &WallSegments) {
-    let air: Block = "air".into();
-    for (seg, opening) in wall_segs.doors() {
-        if seg.floor != 0 {
-            continue;
-        }
-        let width = match opening.kind {
-            OpeningKind::Door(DoorStyle::Double) => 2,
-            OpeningKind::Door(_) => 1,
-            _ => continue,
-        };
-        let cells = segment_cells(seg);
-        let door_idx = opening.offset as usize;
-        let outward: Point2D = (-seg.facing).into();
-        let sill = seg.base_y;
-        for w in 0..width {
-            let Some(&door_cell) = cells.get(door_idx + w) else { continue };
-            for step in 1..=2 {
-                let c = door_cell + Point2D::new(outward.x * step, outward.y * step);
-                for y in sill..=sill + 1 {
-                    let p = c.add_y(y);
-                    if editor.try_get_block(p).is_some_and(|b| is_road_slab(&b)) {
-                        editor.place_block_forced(&air, p).await;
-                    }
-                }
-            }
-        }
-    }
 }
 
 /// Find the largest house that fits at `cursor` on the chain, falling back to

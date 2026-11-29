@@ -20,6 +20,53 @@ use super::footprint::Footprint;
 use super::pipeline::BuildCtx;
 use super::walls::{segment_cells, WallSegments};
 
+/// The two cells directly outside every ground-floor door, in local coords: the
+/// sill (where the player's feet go) and one above it, per door leaf. Nothing
+/// that half-fills these cells belongs there, so [`clear_door_slabs`] keeps
+/// them free of slabs.
+pub fn door_front_cells(wall_segs: &WallSegments) -> Vec<Point3D> {
+    use super::walls::{DoorStyle, OpeningKind};
+    let mut out = Vec::new();
+    for (seg, opening) in wall_segs.doors() {
+        if seg.floor != 0 {
+            continue;
+        }
+        let width = match opening.kind {
+            OpeningKind::Door(DoorStyle::Double) => 2,
+            _ => 1,
+        };
+        let cells = segment_cells(seg);
+        let outward: Point2D = (-seg.facing).into();
+        for w in 0..width {
+            let Some(&door_cell) = cells.get(opening.offset as usize + w) else { continue };
+            let front = door_cell + outward;
+            out.push(front.add_y(seg.base_y));
+            out.push(front.add_y(seg.base_y + 1));
+        }
+    }
+    out
+}
+
+/// Clear any slab this run placed in `cells` (from [`door_front_cells`]): a road
+/// slab rising half a block at the sill, or a garden or verge slab laid there
+/// later, leaves a lip in front of the door. Double slabs are full blocks and
+/// stay. Run it once every stage that lays slabs is done. Returns how many it
+/// cleared.
+pub async fn clear_door_slabs(editor: &Editor, cells: &[Point3D]) -> usize {
+    let air: Block = "air".into();
+    let mut cleared = 0;
+    for &p in cells {
+        let Some(block) = editor.get_cached_block(p) else { continue };
+        let is_slab = block.id.as_str().ends_with("_slab")
+            && block.state.as_ref().and_then(|s| s.get("type")).map_or(true, |t| t != "double");
+        if is_slab {
+            editor.place_block_forced(&air, p).await;
+            cleared += 1;
+        }
+    }
+    cleared
+}
+
 /// Hang a manor's family colour as wall banners flanking its front door, so the
 /// street reads the household before you step inside. Placed on the solid wall
 /// to either side of the ground-floor doorway (not above — an archway doorway
