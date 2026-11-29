@@ -42,9 +42,6 @@ pub struct SettlementReport {
     /// `(district, vibe)` (`districts::vibe`), by district.
     #[serde(default)]
     pub district_vibes: Vec<(String, String)>,
-    /// Where the town's fire started (absolute x, z), if it had one.
-    #[serde(default)]
-    pub fire_origin: Option<[i32; 2]>,
     pub industrial_placed: usize,
     pub industrial_attempted: usize,
     pub rural_buildings: usize,

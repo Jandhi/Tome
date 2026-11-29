@@ -493,8 +493,6 @@ pub struct SettlementOptions {
     /// District vibes in district order (`--vibes`, cycled), in place of the
     /// rolled ones. `None` rolls them.
     pub vibes: Option<Vec<String>>,
-    /// Force a town fire (`--fire`) instead of rolling for one.
-    pub fire: bool,
 }
 
 pub async fn generate_settlement(
@@ -1433,28 +1431,6 @@ pub async fn generate_settlement_with(
         report.district_vibes = v;
     }
     let lot_vibe = |lot: usize| block_district[lot_block[lot]].and_then(|id| district_vibe.get(&id)).map(String::as_str);
-    // A town fire (`districts::vibe::Fire`): rolled on its own stream; it
-    // starts at the middle of a random urban lot.
-    let fire_origin: Option<Point2D> = {
-        let mut frng = RNG::from_seed_and_string(seed, "town_fire");
-        let roll = frng.rand_i32(10_000) as f32 / 100.0;
-        let urban: Vec<usize> = (0..sub_blocks.len()).filter(|&l| !sub_blocks[l].is_empty() && block_district[lot_block[l]].is_some()).collect();
-        if (options.fire || roll < vibe_data.fire.chance) && !urban.is_empty() {
-            let lot = &sub_blocks[urban[frng.rand_i32(urban.len() as i32) as usize]];
-            let mut cells: Vec<Point2D> = lot.iter().copied().collect();
-            cells.sort_by_key(|c| (c.x, c.y));
-            let n = cells.len() as i32;
-            let sum = cells.iter().fold(Point2D::new(0, 0), |a, c| a + *c);
-            Some(Point2D::new(sum.x / n, sum.y / n))
-        } else {
-            None
-        }
-    };
-    if let Some(o) = fire_origin {
-        let abs = editor.world().build_area.origin;
-        println!("Town fire started at {}, {}", o.x + abs.x, o.y + abs.z);
-        report.fire_origin = Some([o.x + abs.x, o.y + abs.z]);
-    }
     let mut condition_counts: HashMap<String, usize> = HashMap::default();
     let mut placed_houses: Vec<crate::generator::city_houses::plots::PlacedHouse> = Vec::new();
     // Each placed house's palette, by `placed_houses` index: its garden builds from it.
@@ -1877,15 +1853,11 @@ pub async fn generate_settlement_with(
                             bctx.wetness = crate::generator::buildings_v2::climate::Climate::from_biome(&biome).base_wetness();
                         }
                         // Its condition from its district's vibe (a spec that pins
-                        // one keeps it). A manor is never a ruin: its family still
-                        // holds it, however run down.
+                        // one keeps it). A manor is never a ruin or burnt: its
+                        // family still holds it, however run down.
                         if spec.as_ref().map_or(true, |s| s.condition.is_none()) {
                             use crate::generator::buildings_v2::condition::Condition;
                             let mut c = vibe_data.roll_condition(lot_vibe(lot_idx), &decay_noise, centre, &mut house_seed.stream("condition.roll"));
-                            // The town fire takes houses near where it started.
-                            if fire_origin.is_some_and(|o| vibe_data.fire.burns(o, centre, &mut house_seed.stream("fire"))) {
-                                c = Condition::Burnt;
-                            }
                             if size_class == SizeClass::Manor && matches!(c, Condition::Ruin | Condition::Burnt) {
                                 c = Condition::Decrepit;
                             }

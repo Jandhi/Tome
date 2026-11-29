@@ -58,11 +58,6 @@ pub fn settlement_vibes() -> anyhow::Result<Option<Vec<String>>> {
     Ok(Some(names))
 }
 
-/// `--fire` for a settlement run: start a town fire for certain.
-pub fn settlement_fire() -> bool {
-    std::env::args().any(|a| a == "--fire")
-}
-
 /// `--culture medieval|desert|japanese` for a settlement run, in place of the
 /// one drawn from the build area's climate (`None` when absent).
 pub fn settlement_culture() -> anyhow::Result<Option<crate::generator::buildings_v2::Culture>> {

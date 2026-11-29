@@ -32,14 +32,15 @@ ruin.
 - **Each house** on a lot draws its size from its district's size weights, on
   the house's `size` stream. A poor district's lots also take cottages.
 - **Its condition** comes next, on the house's `condition.roll` stream:
-  - first a **stray** chance for every house in town (3% decrepit, 0.5%
-    ruin): the odd neglected house anywhere;
+  - first a **stray** chance for every house in town: 3% decrepit and 0.5%
+    burnt (gutted by fire), the odd neglected or burnt-out house anywhere.
+    Ruins come only from the vibes;
   - else the district's condition weights, with the decrepit and ruin odds
     swayed by up to ±60% by low-frequency noise over the town (`cluster`, a
     48-block wavelength), so neglect gathers along some streets.
 - **Pins and exceptions:**
   - A `--spec` house that pins `condition` keeps it.
-  - A manor is never a ruin (its family still holds it): a roll of ruin
+  - A manor is never a ruin or burnt (its family still holds it): such a roll
     makes it decrepit.
   - A lot with no urban district keeps the even House/Hall pool and gets the
     stray chance only.
@@ -47,17 +48,6 @@ ruin.
 `--vibes a,b,...` on a settlement run (live or offline) pins the districts'
 vibes in district order, cycled, instead of rolling them; an unknown name is
 refused before anything is generated.
-
-## Town fires
-
-In `fire.chance` percent of towns (25; `--fire` forces one) a fire starts at
-the middle of a random urban lot, on the town's own `town_fire` stream. Every
-house within `fire.radius` blocks (40) burns with odds of `fire.peak` percent
-(95) where it started, easing off with the square of the distance to nothing
-at the radius, on the house's own `fire` stream. So the heart of it burns
-almost whole and the edge is ragged. A fire overrides the vibe's roll, but
-not a pinned spec, and a manor is never burnt (decrepit instead).
-`metrics.json` records `fire_origin`.
 
 ## What follows from the condition
 
