@@ -71,4 +71,13 @@ flowers:
   - "minecraft:white_tulip"
   - "minecraft:lily_of_the_valley"
 
+tall_flowers:
+  - "minecraft:rose_bush"
+  - "minecraft:lilac"
+  - "minecraft:peony"
+
+flower_soil:
+  - "minecraft:coarse_dirt"
+  - "minecraft:rooted_dirt"
+
 trees: { shade_trees: true, wood: oak }

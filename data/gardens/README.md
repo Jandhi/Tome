@@ -20,6 +20,8 @@ refused, so a typo fails loudly.
 | `yard_extras` | A work yard's scattered extras. |
 | `tufts` | `[{below, block}]`: on leftover lawn, the first entry whose `below` a per-cell hash is under; `$flower` picks from `flowers`. |
 | `crops`, `flowers`, `pots` | Vegetable garden crops, one to each two-row bed (`minecraft:pumpkin` or `minecraft:melon` grows as a row of stems with fruit beside), flower bed and orchard flowers, a courtyard's pots. |
+| `tall_flowers` | Two-block flowers (`minecraft:lilac`, no `half`) for the back of a flower border, against the fence; absent: the back row takes `flowers`. |
+| `flower_soil` | Blocks under a flower border, mixed per cell; absent: the beds stay grass. |
 | `trees` | `{shade_trees, wood, soil}`: whether layouts other than courtyard (and zen, half the time) plant a shade tree; its wood (`oak`, `spruce`, `birch`, `dark_oak`, `cherry`); a block under its trunk. |
 
 Check a change with `cargo run --profile fast -- --gardens --culture <c>` before a town run.
