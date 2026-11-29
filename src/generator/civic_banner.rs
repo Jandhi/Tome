@@ -7,7 +7,7 @@
 //! the chronicle can name the arms.
 //!
 //! Placement uses geometry recorded at build time ([`World::tower_bases`],
-//! [`World::gate_locations`]) rather than reading blocks back — the editor block
+//! [`World::gate_banner_mounts`]) rather than reading blocks back — the editor block
 //! cache is keyed in a different space than the pipeline's local coords, so a
 //! freshly-placed wall reads as terrain (see `Editor::get_cached_block`).
 
@@ -41,27 +41,12 @@ pub async fn place_civic_banners(
     }
 
     // Gates: a banner on the jamb either side of the opening, on BOTH faces of the
-    // gate, so it reads from the approach and from inside the town. The stored gate
-    // `dir` left the banners a quarter-turn off (mounted facing across the
-    // passage), so the fixture is rotated one step CLOCKWISE about the gate centre:
-    // `face` is `dir` turned clockwise. Each of the two faces (`face` and its
-    // opposite) gets its own outward offset + facing.
-    for (gate_point, dir) in editor.world().gate_locations.clone() {
-        let opening = gate_point.drop_y();
-        let y = gate_point.y + 3;
-        let face = dir.rotate_right();
-        for facing in [face, face.opposite()] {
-            let off: Point2D = facing.into();
-            let side: Point2D = facing.rotate_right().into();
-            for k in [2, -2] {
-                // One cell out from the jamb onto this face, facing out. The
-                // no-update placement (see `hang_banner`) keeps that facing instead
-                // of letting a block update re-orient it onto the passage side wall.
-                let jamb = opening + scale(side, k);
-                let air = jamb + off;
-                hang_banner(editor, Point3D::new(air.x, y, air.y), facing, &base, &banner.data).await;
-            }
-        }
+    // gate, facing along the passage so it reads face-on from the approach and from
+    // inside the town. The gate builder records each mount from its own gatehouse
+    // geometry (`districts::gate::gate_banner_mounts`), since the three gate kinds
+    // differ in width and depth.
+    for (cell, facing) in editor.world().gate_banner_mounts.clone() {
+        hang_banner(editor, cell, facing, &base, &banner.data).await;
     }
 
     Some(banner.blazon)
@@ -69,10 +54,8 @@ pub async fn place_civic_banners(
 
 /// Place one `<base>_wall_banner` carrying the civic pattern `data` at `air`,
 /// facing `out` (the front of the banner points away from the wall behind it).
-/// Placed with block updates OFF: a deep gate passage has no solid block directly
-/// behind the banner in the outward direction, so a normal placement triggers an
-/// update that re-orients the banner onto the passage side wall (facing sideways).
-/// Skipping the update preserves the outward `facing` we set.
+/// Placed with block updates OFF so a block update cannot re-orient or drop the
+/// banner: the server keeps the `facing` we set.
 async fn hang_banner(
     editor: &Editor,
     air: Point3D,

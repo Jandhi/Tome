@@ -56,7 +56,15 @@ pub struct World {
     /// [`World::new_building_id`], so no two share an id.
     pub next_building_id : usize,
     pub structures : Vec<StructureID>,
+    /// Per wall gate: the centre of its opening (at the passage floor) and the
+    /// direction of the passage through it, pointing into town where the gate
+    /// builder could tell (always, for the standard wall's wide gates).
     pub gate_locations : Vec<(Point3D, Cardinal)>,
+    /// Per wall gate, the cells its civic banners hang in and the way each faces
+    /// (along the passage, one pair outward and one inward), recorded by the gate
+    /// builder from the gatehouse's own geometry so each banner sits on a jamb.
+    /// Hung by `generator/civic_banner.rs`.
+    pub gate_banner_mounts : Vec<(Point3D, Cardinal)>,
     /// Walkway guard posts grouped by wall tower: each inner Vec holds the
     /// walkable feet positions (walkway cell at surface + 1) just outside one
     /// tower's base, where a guard NPC can stand. Populated by `build_wall_towers`.
@@ -169,6 +177,7 @@ impl World {
             next_building_id: 0,
             structures: Vec::new(),
             gate_locations: Vec::new(),
+            gate_banner_mounts: Vec::new(),
             tower_guard_posts: Vec::new(),
             tower_bases: Vec::new(),
             structure_anchors: HashMap::default(),
@@ -273,6 +282,7 @@ impl World {
             next_building_id: 0,
             structures: Vec::new(),
             gate_locations: Vec::new(),
+            gate_banner_mounts: Vec::new(),
             tower_guard_posts: Vec::new(),
             tower_bases: Vec::new(),
             structure_anchors: HashMap::default(),
