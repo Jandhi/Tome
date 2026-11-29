@@ -24,6 +24,9 @@ mod theme;
 mod nook;
 mod plaza;
 mod yard;
+mod garden;
+pub mod set_pieces;
+mod garden_style;
 mod park;
 #[cfg(test)]
 mod test;
@@ -31,6 +34,9 @@ pub use nook::furnish_nook;
 pub use plaza::{furnish_plaza, PlazaType};
 pub use theme::Theme;
 pub use yard::furnish_yard;
+pub use garden::{furnish_garden, roll_walled, GardenLayout};
+pub use set_pieces::Kit as GardenKit;
+pub use garden_style::GardenStyle;
 pub use park::{furnish_park, ParkType};
 
 /// Where a region sits relative to the city's outer extent.
