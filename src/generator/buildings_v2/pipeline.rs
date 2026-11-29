@@ -20,7 +20,7 @@ use crate::noise::RNG;
 use super::cellar;
 use super::engawa;
 use super::door_ramp::{DoorRamp, place_door_ramps, plan_door_ramps_from_world};
-use super::floors::{FloorPlan, clear_attic_stair_headroom, place_floors};
+use super::floors::{FloorPlan, StairKind, clear_attic_stair_headroom, place_floors};
 use super::footprint::{Footprint, SizeClass, find_boundaries};
 use super::foundation::place_foundation;
 use crate::generator::BuildClaim;
@@ -35,7 +35,7 @@ use super::roof::{place_roof, place_roof_ladder, RoofDetail};
 use super::floors::place_room_floors;
 use super::rooms::{
     RoomPlan, assign_attic_types, assign_room_floors, build_rooms,
-    check_building_invariants, mark_gable_doorways, mark_windows,
+    check_block_invariants, check_building_invariants, mark_gable_doorways, mark_windows,
     place_attic_ladders,
 };
 use super::walls::{
@@ -272,6 +272,12 @@ pub async fn build_house(
         .flat_map(|b| b.wall_cells.iter().map(|c| (c.x, c.y)))
         .collect();
     interior_wall_cells.extend(ladder_walls);
+    // Floor-to-floor fallback ladders hang on the exterior wall behind them
+    // (opposite their facing); a window there would put glass in the climb.
+    interior_wall_cells.extend(floor_plan.stairwells.iter()
+        .filter(|sw| sw.kind == StairKind::Ladder)
+        .filter_map(|sw| sw.positions.first().map(|&p| p - Point2D::from(sw.direction)))
+        .map(|w| (w.x, w.y)));
     if let Some(wall_cell) = roof_ladder_wall {
         interior_wall_cells.insert(wall_cell);
     }
@@ -328,6 +334,15 @@ pub async fn build_house(
         npc_anchors.extend(anchors);
         stair
     });
+
+    // Stair headroom and ladder walls, read back from the placed blocks once
+    // the cellar is in. Tests fail on them; a live run keeps the house and logs.
+    if let Err(msg) = check_block_invariants(ctx.editor, &frame, &floor_plan) {
+        if cfg!(test) {
+            return Err(msg);
+        }
+        log::warn!("house {:?}: {}", building_id, msg);
+    }
 
     // Drop any anchor whose feet sit in a doorway — the interior cell directly
     // behind a door (where someone stepping through stands) or the exterior cell

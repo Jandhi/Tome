@@ -28,5 +28,5 @@ pub use annotate::{mark_gable_doorways, mark_windows};
 pub use assign::{assign_attic_types, assign_room_floors, assign_types_to_rooms};
 pub use attic::place_attic_ladders;
 pub use build::build_rooms;
-pub use invariants::check_building_invariants;
+pub use invariants::{check_block_invariants, check_building_invariants};
 pub use plan::{Room, RoomPlan, RoomRole, compute_room_interior};

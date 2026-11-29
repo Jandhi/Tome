@@ -4,12 +4,14 @@
 
 use crate::util::{HashMap, HashSet};
 
-use crate::geometry::Rect2D;
+use crate::editor::Editor;
+use crate::geometry::{Cardinal, Point2D, Point3D, Rect2D};
+use crate::minecraft::BlockID;
 
 use super::super::footprint::merge::{concave_corner_cells, walk_edge_cells};
 use super::super::footprint::{find_boundaries, phantom_wall_cells};
 use super::super::floors::FloorPlan;
-use super::super::frame::Frame;
+use super::super::frame::{CELLAR_FLOOR, Frame};
 use super::super::roof::heightmap::RoofHeightmap;
 use super::constraints::CellState;
 use super::plan::{RoomPlan, RoomRole};
@@ -188,5 +190,68 @@ pub fn check_building_invariants(
         }
     }
 
+    Ok(())
+}
+
+/// Whether a player can pass through `id`: air, and the thin or non-colliding
+/// blocks the pipeline hangs on walls or lays on floors.
+fn passable(id: &BlockID) -> bool {
+    let name = id.as_str().strip_prefix("minecraft:").unwrap_or(id.as_str());
+    matches!(name, "air" | "cave_air" | "void_air" | "ladder" | "vine" | "light")
+        || name.ends_with("_carpet")
+        || name.ends_with("torch")
+        || name.ends_with("_banner")
+        || name.ends_with("_sign")
+        || name.ends_with("_button")
+        || name.ends_with("_pressure_plate")
+}
+
+/// Block-level checks on what the house actually placed, read back from the
+/// editor (build-area local coords, like the pipeline writes):
+///
+///  5. **Stair headroom.** The two cells above every step of every stair
+///     flight are passable, so no flight climbs into a ceiling, a floor slab
+///     or a roof block (the top step's two cells are where the player steps
+///     out onto the floor above).
+///  6. **Ladder walls.** No ladder (floor-to-floor, attic or roof) has glass in
+///     the wall behind it, level with it or one above, so no ladder climbs up
+///     into a window.
+pub fn check_block_invariants(editor: &Editor, frame: &Frame, floor_plan: &FloorPlan) -> Result<(), String> {
+    let at = |x: i32, y: i32, z: i32| editor.current_block_id(Point3D::new(x, y, z));
+
+    for sw in &floor_plan.stairwells {
+        for (cell, y) in sw.steps(frame.floor_y(sw.floor)) {
+            for head in [y + 1, y + 2] {
+                if let Some(id) = at(cell.x, head, cell.y).filter(|id| !passable(id)) {
+                    return Err(format!(
+                        "invariant (e): {:?} stair from floor {} has {} at ({},{},{}) above its step at y={} — the flight runs into it",
+                        sw.kind, sw.floor, id.as_str(), cell.x, head, cell.y, y,
+                    ));
+                }
+            }
+        }
+    }
+
+    let columns: HashSet<Point2D> = (0..frame.max_floors())
+        .flat_map(|f| frame.filled_points_at_floor(f))
+        .collect();
+    let (y_min, y_max) = (frame.floor_y(CELLAR_FLOOR), frame.floor_y(frame.max_floors()) + 4);
+    for col in &columns {
+        for y in y_min..=y_max {
+            let p = Point3D::new(col.x, y, col.y);
+            let Some(block) = editor.get_cached_block(p) else { continue };
+            if block.id.as_str().strip_prefix("minecraft:").unwrap_or(block.id.as_str()) != "ladder" { continue; }
+            let Some(facing) = block.state.as_ref().and_then(|s| s.get("facing")).and_then(|f| Cardinal::from_string(f)) else { continue };
+            let wall = *col - Point2D::from(facing);
+            for wy in [y, y + 1] {
+                if let Some(id) = at(wall.x, wy, wall.y).filter(|id| id.as_str().contains("glass")) {
+                    return Err(format!(
+                        "invariant (f): ladder at ({},{},{}) facing {} climbs into {} in the wall behind it at ({},{},{})",
+                        col.x, y, col.y, facing.to_string(), id.as_str(), wall.x, wy, wall.y,
+                    ));
+                }
+            }
+        }
+    }
     Ok(())
 }
