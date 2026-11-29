@@ -33,6 +33,7 @@ use super::props::{
     chebyshev, edge_depth, flatten_blend, inward_dir, is_building, is_path, lay_soil,
     lay_soil_patch, place_bench, place_lantern_post, put, put_forced,
 };
+use super::set_pieces::{self, Kit};
 use super::theme::{Theme, CHERRY_CHANCE};
 use super::Region;
 
@@ -548,7 +549,7 @@ async fn furnish_lawn(
                 lay_soil_patch(editor, centre, h).await;
                 let _ = generate_tree_feature(tree, editor, Point3D::new(centre.x, h, centre.y), rng).await;
             } else {
-                place_monument(editor, centre, h, theme).await;
+                centrepiece(editor, "lantern_monument", centre, h, theme).await;
             }
             used.insert(centre);
             for d in CARDINALS_2D {
@@ -667,7 +668,7 @@ async fn furnish_fountain(
     // Build the largest fountain that fits (5×5), else a plain monument.
     if square_fits(cells, used, centre, 2) {
         let r = 2;
-        build_fountain(editor, centre, h, r, theme).await;
+        centrepiece(editor, "lantern_basin", centre, h, theme).await;
         for dx in -r..=r {
             for dz in -r..=r {
                 used.insert(Point2D::new(centre.x + dx, centre.y + dz));
@@ -688,7 +689,7 @@ async fn furnish_fountain(
             }
         }
     } else {
-        place_monument(editor, centre, h, theme).await;
+        centrepiece(editor, "lantern_monument", centre, h, theme).await;
         used.insert(centre);
         for d in CARDINALS_2D {
             used.insert(centre + d);
@@ -921,24 +922,6 @@ fn square_fits(cells: &HashSet<Point2D>, used: &HashSet<Point2D>, c: Point2D, r:
     })
 }
 
-/// A walled fountain pool of half-width `r` with a central lantern pillar. Every
-/// water cell is ringed by the wall or the pillar, so the pool can't spill.
-async fn build_fountain(editor: &Editor, c: Point2D, h: i32, r: i32, theme: &Theme) {
-    for dx in -r..=r {
-        for dz in -r..=r {
-            let (x, z) = (c.x + dx, c.y + dz);
-            let cheb = dx.abs().max(dz.abs());
-            if cheb == r {
-                put(editor, x, h, z, theme.wall).await;
-            } else if dx == 0 && dz == 0 {
-                put(editor, x, h, z, theme.stone).await;
-                put(editor, x, h + 1, z, "minecraft:lantern").await;
-            } else {
-                put_forced(editor, x, h, z, "minecraft:water").await;
-            }
-        }
-    }
-}
 
 /// Scatter up to `target` trees over `interior`, keeping at least `min_gap`
 /// Chebyshev distance between trunks. Species come from [`park_tree`]: jungle
@@ -1049,12 +1032,12 @@ async fn park_pond(
     Some(pond)
 }
 
-/// A small stone monument: plinth, pillar, and a lantern on top.
-async fn place_monument(editor: &Editor, c: Point2D, h: i32, theme: &Theme) {
-    put(editor, c.x, h, c.y, theme.stone).await;
-    put(editor, c.x, h + 1, c.y, theme.stone_accent).await;
-    put(editor, c.x, h + 2, c.y, theme.wall).await;
-    put(editor, c.x, h + 3, c.y, "minecraft:lantern").await;
+
+/// Build set piece `name` at `c` from the theme alone. These pieces draw
+/// nothing from `rng`, so a throwaway one keeps the town stream untouched.
+async fn centrepiece(editor: &Editor, name: &str, c: Point2D, h: i32, theme: &Theme) {
+    let mut rng = RNG::new(0);
+    set_pieces::build(editor, name, c, h, Point2D::new(0, -1), &Kit::from_theme(theme), &mut rng).await;
 }
 
 /// A grave: a podzol/coarse-dirt plot topped with a headstone in one of four

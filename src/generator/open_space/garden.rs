@@ -8,7 +8,7 @@
 //! plot), with stepping stones and stone lanterns. Any garden may instead be
 //! walled and closed (see `courtyard_wall`). About one garden in four also
 //! gets a rare feature from its culture's list: a well, a scarecrow, a
-//! fountain, a little shrine and so on (`garden_features`), built from the
+//! fountain, a little shrine and so on (`set_pieces`), built from the
 //! house's palette.
 
 use crate::util::{HashMap, HashSet};
@@ -22,7 +22,7 @@ use crate::generator::paths::cheapest_route;
 use crate::generator::terrain::{carve_pond, generate_tree, wood_palette, PondSize, Tree};
 
 use super::props::{cardinal_facing, is_path, put, put_forced};
-use super::garden_features::{self, Kit};
+use super::set_pieces::{self, Kit};
 use super::garden_style::{BlockRef, GardenStyle};
 use super::theme::Theme;
 use serde_derive::Deserialize;
@@ -81,6 +81,8 @@ pub async fn furnish_garden(
     walls: &HashSet<Point2D>,
     rng: &mut RNG,
 ) -> (GardenLayout, Option<String>, bool) {
+    // A scarecrow guards the culture's own crops.
+    let kit = &kit.with_crops(&style.crops);
     let world = editor.world();
     let set: HashSet<Point2D> = cells.iter().copied().collect();
     let height_at = |c: Point2D| world.get_ocean_floor_height_at(c);
@@ -320,7 +322,7 @@ pub async fn furnish_garden(
     let mut special = None;
     if layout != GardenLayout::WorkYard && !style.specials.is_empty() && rng.percent(style.special_chance) {
         let name = rng.choose(&style.specials).clone();
-        let r = garden_features::radius(&name).unwrap_or(1);
+        let r = set_pieces::radius(&name).unwrap_or(1);
         let bed_set: HashSet<Point2D> = bed.iter().copied().collect();
         let mut spots: Vec<Point2D> = bed
             .iter()
@@ -331,7 +333,7 @@ pub async fn furnish_garden(
         if !spots.is_empty() {
             let c = spots[rng.rand_i32_range(0, spots.len() as i32) as usize];
             if let Some(h) = height_at(c) {
-                garden_features::build(editor, &name, c, h, -into, kit, rng).await;
+                set_pieces::build(editor, &name, c, h, -into, kit, rng).await;
                 special = Some(name);
                 // Its patch, and a ring of lawn round it.
                 bed.retain(|b| (b.x - c.x).abs().max((b.y - c.y).abs()) > r + 1);
@@ -842,7 +844,7 @@ struct Pieces<'a> {
 }
 
 /// Set a layout's pieces on cells of `free`, in order: features by name
-/// (where each goes is `garden_features::placement`) and the groups
+/// (where each goes is `set_pieces::placement`) and the groups
 /// `azalea_shrubs`, `palms` and `pots`. Counts grow with the bed. Returns the
 /// cells taken, with a ring round each piece.
 async fn place_pieces(p: &mut Pieces<'_>, names: &[String], free: &[Point2D], rng: &mut RNG) -> HashSet<Point2D> {
@@ -948,22 +950,22 @@ async fn place_pieces(p: &mut Pieces<'_>, names: &[String], free: &[Point2D], rn
                 }
             }
             feature => {
-                let Some(r) = garden_features::radius(feature) else { continue };
-                let foot: Vec<Point2D> = garden_features::footprint(feature).into_iter().map(|o| garden_features::turn(o, toward)).collect();
+                let Some(r) = set_pieces::radius(feature) else { continue };
+                let foot: Vec<Point2D> = set_pieces::footprint(feature).into_iter().map(|o| set_pieces::turn(o, toward)).collect();
                 let fits = |c: Point2D| foot.iter().all(|o| open_set.contains(&(c + *o)));
-                let mut spots: Vec<Point2D> = match garden_features::placement(feature) {
-                    garden_features::Placement::Open => open.iter().copied().filter(|&c| fits(c) && square_in(&open_set, c, r.max(1))).collect(),
+                let mut spots: Vec<Point2D> = match set_pieces::placement(feature) {
+                    set_pieces::Placement::Open => open.iter().copied().filter(|&c| fits(c) && square_in(&open_set, c, r.max(1))).collect(),
                     _ => open.iter().copied().filter(|&c| fits(c) && p.fence.contains(&(c + p.into))).collect(),
                 };
-                let want = match garden_features::placement(feature) {
-                    garden_features::Placement::Open if feature == "stone_lantern" => (n / 60).clamp(1, 3),
-                    garden_features::Placement::Open => 1,
+                let want = match set_pieces::placement(feature) {
+                    set_pieces::Placement::Open if feature == "stone_lantern" => (n / 60).clamp(1, 3),
+                    set_pieces::Placement::Open => 1,
                     _ => 1,
                 };
-                match garden_features::placement(feature) {
-                    garden_features::Placement::BackMiddle => spots.sort_by_key(|c| ((col(*c) - col(p.centre)).abs(), c.x, c.y)),
-                    garden_features::Placement::BackEnd => spots.sort_by_key(|c| (std::cmp::Reverse((col(*c) - col(p.centre)).abs()), c.x, c.y)),
-                    garden_features::Placement::Open => rng.shuffle(&mut spots),
+                match set_pieces::placement(feature) {
+                    set_pieces::Placement::BackMiddle => spots.sort_by_key(|c| ((col(*c) - col(p.centre)).abs(), c.x, c.y)),
+                    set_pieces::Placement::BackEnd => spots.sort_by_key(|c| (std::cmp::Reverse((col(*c) - col(p.centre)).abs()), c.x, c.y)),
+                    set_pieces::Placement::Open => rng.shuffle(&mut spots),
                 }
                 let mut done: Vec<Point2D> = Vec::new();
                 for c in spots {
@@ -974,7 +976,7 @@ async fn place_pieces(p: &mut Pieces<'_>, names: &[String], free: &[Point2D], rn
                         continue;
                     }
                     let Some(h) = height_at(c) else { continue; };
-                    garden_features::build(p.editor, feature, c, h, toward, p.kit, rng).await;
+                    set_pieces::build(p.editor, feature, c, h, toward, p.kit, rng).await;
                     for o in &foot {
                         for dx in -1..=1 {
                             for dz in -1..=1 {
