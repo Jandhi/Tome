@@ -8,7 +8,7 @@ mod terraforming;
 pub use forest::Forest;
 pub use forest::ForestId;
 pub use tree::Tree;
-pub use tree::generate_tree;
+pub use tree::{generate_tree, wood_palette};
 pub use tree_cutter::*;
 pub use tree_feature::{generate_tree_feature, tree_feature_id};
 pub use terraforming::*;

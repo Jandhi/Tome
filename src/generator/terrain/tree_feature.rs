@@ -50,6 +50,11 @@ pub fn tree_feature_id(tree: Tree) -> &'static str {
         // Cactus has no vanilla tree feature — `generate_tree_feature` intercepts
         // it and builds a column directly, so this id is never actually queried.
         Tree::Cactus => "minecraft:cactus",
+
+        // Our own garden trees: their nearest vanilla features.
+        Tree::Shade | Tree::Fruit => "minecraft:oak",
+        Tree::AzaleaShade => "minecraft:azalea_tree",
+        Tree::Palm => "minecraft:jungle_tree",
     }
 }
 
