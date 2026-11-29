@@ -44,6 +44,10 @@ ruin.
   - A lot with no urban district keeps the even House/Hall pool and gets the
     stray chance only.
 
+`--vibes a,b,...` on a settlement run (live or offline) pins the districts'
+vibes in district order, cycled, instead of rolling them; an unknown name is
+refused before anything is generated.
+
 ## What follows from the condition
 
 - **Ruins:** no household (no NPCs). Their garden is the `overgrown` layout:

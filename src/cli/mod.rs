@@ -40,6 +40,24 @@ pub fn settlement_weathering() -> anyhow::Result<crate::generator::buildings_v2:
     }
 }
 
+/// `--vibes a,b,...` for a settlement run: the districts' vibes in district
+/// order (cycled), in place of the rolled ones (`None` when absent). Every name
+/// must be a vibe in `data/district_vibes.yaml`.
+pub fn settlement_vibes() -> anyhow::Result<Option<Vec<String>>> {
+    let args: Vec<String> = std::env::args().collect();
+    let Some(list) = args.iter().position(|a| a == "--vibes").and_then(|i| args.get(i + 1)) else { return Ok(None) };
+    let data = crate::generator::districts::VibeData::load()?;
+    let names: Vec<String> = list.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    for n in &names {
+        if !data.vibes.contains_key(n) {
+            let known: Vec<&str> = data.vibes.keys().map(String::as_str).collect();
+            anyhow::bail!("unknown vibe {n:?} in --vibes (one of {})", known.join(", "));
+        }
+    }
+    anyhow::ensure!(!names.is_empty(), "--vibes needs at least one vibe");
+    Ok(Some(names))
+}
+
 /// `--culture medieval|desert|japanese` for a settlement run, in place of the
 /// one drawn from the build area's climate (`None` when absent).
 pub fn settlement_culture() -> anyhow::Result<Option<crate::generator::buildings_v2::Culture>> {

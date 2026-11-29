@@ -490,6 +490,9 @@ pub struct SettlementOptions {
     /// Weathering for every house (`--weathering`); a `--spec` house that
     /// pins its own keeps it. Heavy by default (`--weathering none` turns it off).
     pub weathering: crate::generator::buildings_v2::walls::Weathering,
+    /// District vibes in district order (`--vibes`, cycled), in place of the
+    /// rolled ones. `None` rolls them.
+    pub vibes: Option<Vec<String>>,
 }
 
 pub async fn generate_settlement(
@@ -1409,7 +1412,11 @@ pub async fn generate_settlement_with(
         let mut ids: Vec<_> = rings.keys().copied().collect();
         ids.sort_by_key(|id| id.0);
         ids.into_iter()
-            .map(|id| {
+            .enumerate()
+            .map(|(k, id)| {
+                if let Some(pinned) = options.vibes.as_ref().filter(|v| !v.is_empty()) {
+                    return (id, pinned[k % pinned.len()].clone());
+                }
                 let c = rings[&id];
                 let ring = if c[0] >= c[1] && c[0] >= c[2] { Ring::Core } else if c[1] >= c[2] { Ring::Middle } else { Ring::Outer };
                 let mut vrng = RNG::from_seed_and_string(seed, &format!("district_vibe_{}", id.0));
