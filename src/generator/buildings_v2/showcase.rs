@@ -127,6 +127,9 @@ pub struct ShowcaseOptions {
     /// Wall weathering for every house (`--weathering`); fills an open spec
     /// field too. `None` leaves it to the spec (off when open).
     pub weathering: Option<super::walls::Weathering>,
+    /// Condition for every house (`--condition`); fills an open spec field
+    /// too. `None` leaves it to the spec (aged when open).
+    pub condition: Option<super::condition::Condition>,
     /// Build every house once per `Variant::ALL`, one row of `count` houses per
     /// variant, so the variants of house `i` line up in a column.
     pub variants: bool,
@@ -403,6 +406,7 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
                     knee_wall: Some(variant.knee_wall()),
                     tall_top_floor: Some(variant.tall_top()),
                     weathering: opts.weathering,
+                    condition: opts.condition,
                     ..Default::default()
                 };
                 let prefix = format!("house_{}_{i:02}", variant.tag());
@@ -427,6 +431,9 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
             }
             if let Some(w) = opts.weathering {
                 spec.weathering.get_or_insert(w);
+            }
+            if let Some(c) = opts.condition {
+                spec.condition.get_or_insert(c);
             }
             if let Some(rects) = &opts.rects {
                 spec.footprint.get_or_insert_with(|| rect_specs(rects));
@@ -527,6 +534,9 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
     // Heavy is the default; any other level asked for gets its own directory.
     if let Some(w) = opts.weathering.filter(|w| *w != super::walls::Weathering::default()) {
         dir_name.push_str(&format!("-weathering-{}", serde_yaml::to_string(&w)?.trim()));
+    }
+    if let Some(c) = opts.condition.filter(|c| *c != super::condition::Condition::default()) {
+        dir_name.push_str(&format!("-{}", c.label()));
     }
     if let Some(l) = &opts.lighting {
         dir_name.push_str(&format!("-{}", l.tag()));
@@ -701,6 +711,8 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
             "renders": renders,
             "rooms": rooms_json,
             "weathering": house.weathering,
+            "condition": house.condition.label(),
+            "damage": house.damage,
         }));
     }
 

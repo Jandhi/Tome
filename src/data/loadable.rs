@@ -55,6 +55,8 @@ pub trait Loadable<'de, TItem, TKey>
                     }
                     _ => continue,
                 };
+                let mut item = item;
+                Self::loaded_from(&mut item, &entry_path);
                 let key = Self::get_key(&item);
                 items.insert(key, item);
             }
@@ -63,6 +65,9 @@ pub trait Loadable<'de, TItem, TKey>
     }
 
     fn get_key(item: &TItem) -> TKey;
+
+    /// Called with each item and the file it came from, before it is stored.
+    fn loaded_from(_item: &mut TItem, _path: &Path) {}
 
     // In case we need to do something after loading all items
     fn post_load(_items : &mut HashMap<TKey, TItem>) -> anyhow::Result<()> { Ok(()) }
