@@ -21,11 +21,14 @@ use crate::generator::buildings_v2::walls::{segment_cells, OpeningKind, Weatheri
 
 /// Chance (in 100) a roof column next to a hole, and an eave column, is
 /// worn down a shape.
-const HOLE_EDGE_DECAY: i32 = 50;
-const EAVE_DECAY: i32 = 8;
+const HOLE_EDGE_DECAY: i32 = 75;
+const EAVE_DECAY: i32 = 20;
 /// Most roof holes a house gets, and roof columns per extra hole.
-const MAX_ROOF_HOLES: usize = 4;
-const COLUMNS_PER_HOLE: usize = 60;
+const MAX_ROOF_HOLES: usize = 6;
+/// How much overgrowth (cobwebs, vines, wall-foot plants) a decrepit house
+/// gets, as a rate on the shared helpers.
+const OVERGROWTH: f32 = 1.6;
+const COLUMNS_PER_HOLE: usize = 30;
 
 /// Damage a finished decrepit house. `scores` are its weathering scores
 /// (vines follow the wet ones).
@@ -48,9 +51,9 @@ pub async fn damage(ctx: &mut BuildCtx<'_>, parts: &HouseParts<'_>, scores: &[We
     }
     stats.wall_holes = wall_holes(editor, parts, rng).await;
 
-    stats.cobwebs = overgrowth::cobwebs(editor, parts, &keep_out, rng, 1.0).await;
-    stats.vines = overgrowth::vines(editor, parts, &wetness(scores), rng, 1.0).await;
-    stats.plants = overgrowth::wall_foot_plants(editor, parts, rng, 1.0).await;
+    stats.cobwebs = overgrowth::cobwebs(editor, parts, &keep_out, rng, OVERGROWTH).await;
+    stats.vines = overgrowth::vines(editor, parts, &wetness(scores), rng, OVERGROWTH).await;
+    stats.plants = overgrowth::wall_foot_plants(editor, parts, rng, OVERGROWTH).await;
     stats
 }
 
@@ -67,7 +70,7 @@ pub(super) fn roof_tops(editor: &Editor, roof_cells: &[Point3D]) -> HashMap<Poin
     tops
 }
 
-/// 1 to 4 holes of 1-3 roof columns: every roof block in the column goes,
+/// 1 to 6 holes of 1-4 roof columns: every roof block in the column goes,
 /// so it shows sky. Weighted towards the eaves (low columns) and joints
 /// (lower than a neighbour on both axes: valleys and hips). Never over a
 /// wall (gables), a kept-out column, a chimney, or under something standing
@@ -119,7 +122,7 @@ async fn roof_holes(editor: &Editor, parts: &HouseParts<'_>, keep_out: &HashSet<
             break;
         }
         let seed = *rng.choose_weighted_vec(&open);
-        let size = 1 + rng.rand_i32(3) as usize;
+        let size = 1 + rng.rand_i32(4) as usize;
         let mut hole = vec![seed];
         for _ in 1..size {
             let last = *hole.last().unwrap();
@@ -185,7 +188,7 @@ async fn worn_roof(
     n
 }
 
-/// Break some glass windows: a window in five loses every pane, three in ten
+/// Break some glass windows: three in ten lose every pane, about a third
 /// lose some. Returns (panes broken, glass windows (segment, opening) for
 /// shutters).
 async fn broken_windows(editor: &Editor, parts: &HouseParts<'_>, rng: &mut RNG) -> (u32, Vec<(usize, usize)>) {
@@ -208,7 +211,7 @@ async fn broken_windows(editor: &Editor, parts: &HouseParts<'_>, rng: &mut RNG) 
             glass_windows.push((si, oi));
             let r = rng.rand_i32(100);
             for p in panes {
-                let go = if r < 20 { true } else if r < 50 { rng.rand_i32(100) < 40 } else { false };
+                let go = if r < 30 { true } else if r < 65 { rng.rand_i32(100) < 50 } else { false };
                 if go {
                     editor.place_block_forced(&Block::from_id("minecraft:air".into()), p).await;
                     broken += 1;
@@ -219,12 +222,12 @@ async fn broken_windows(editor: &Editor, parts: &HouseParts<'_>, rng: &mut RNG) 
     (broken, glass_windows)
 }
 
-/// One glass window in four gets a shutter swung open: a trapdoor flat on the
+/// One glass window in three gets a shutter swung open: a trapdoor flat on the
 /// outside face beside it, over the window's rows. Returns how many.
 async fn shutters(editor: &Editor, parts: &HouseParts<'_>, windows: &[(usize, usize)], trapdoor: &crate::minecraft::BlockID, rng: &mut RNG) -> u32 {
     let mut n = 0;
     for &(si, oi) in windows {
-        if rng.rand_i32(4) != 0 {
+        if rng.rand_i32(3) != 0 {
             continue;
         }
         let seg = &parts.walls.segments[si];
@@ -252,7 +255,7 @@ async fn shutters(editor: &Editor, parts: &HouseParts<'_>, windows: &[(usize, us
     n
 }
 
-/// 2 to 4 single wall-fill blocks knocked out (or, in wood, rotted to a top
+/// 4 to 7 single wall-fill blocks knocked out (or, in wood, rotted to a top
 /// slab): never in a storey's floor or ceiling row, within a cell of a door,
 /// in an opening, or in the frame. Returns how many.
 async fn wall_holes(editor: &Editor, parts: &HouseParts<'_>, rng: &mut RNG) -> u32 {
@@ -283,7 +286,7 @@ async fn wall_holes(editor: &Editor, parts: &HouseParts<'_>, rng: &mut RNG) -> u
     candidates.sort_by_key(|p| (p.x, p.y, p.z));
     candidates.dedup();
     rng.shuffle(&mut candidates);
-    let want = 2 + rng.rand_i32(3) as usize;
+    let want = 4 + rng.rand_i32(4) as usize;
     let mut n = 0;
     for p in candidates.into_iter().take(want) {
         let Some(block) = editor.placed_block(p) else { continue };

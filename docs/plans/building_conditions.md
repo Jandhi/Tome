@@ -10,7 +10,7 @@ A house is built in one of four conditions:
 |---|---|---|---|
 | `new` | light (× 0.6 of the level) | none | yes |
 | `aged` | the level (heavy by default): today's houses | none | yes |
-| `decrepit` | × 1.2 | small, cosmetic (below) | yes |
+| `decrepit` | × 1.35 | small, cosmetic (below) | yes |
 | `ruin` | × 1.5, wetter where open to the sky | collapse (below) | no: no NPCs, most furniture gone |
 
 `condition` is a house spec field (`new | aged | decrepit | ruin`) and a
@@ -29,21 +29,22 @@ Runs after furnishing, on the finished house. Nothing changes in the room,
 floor or stair plans, so `check_building_invariants` still holds and the NPC
 anchors stay. Every choice draws from the house's own `condition` stream.
 
-- **Roof holes:** 1 to 4 holes of 1–3 roof columns, weighted towards the
+- **Roof holes:** 1 to 6 holes of 1–4 roof columns (one more per 30 roof
+  columns), weighted towards the
   eaves (low roof cells) and joints (cells lower than a neighbour on both
   axes: valleys and hips). The whole roof column goes, so the hole shows
   sky. Never over a stair, the air above a stair, a bed or an attic ladder,
   never in gable walls.
-- **Worn shapes:** half the roof columns next to a hole, and a few along the
-  eaves, wear down one shape (`decay_shape`): a full block becomes stairs
+- **Worn shapes:** three in four roof columns next to a hole, and one in
+  five along the eaves, wear down one shape (`decay_shape`): a full block becomes stairs
   (its back up the slope), stairs a slab on the same half, a slab goes.
-- **Windows:** about a third of glass panes gone (a whole window or a single
-  pane); about one glass window in four gets an open shutter, a trapdoor on
+- **Windows:** about half the glass panes gone (three windows in ten lose
+  every pane, a third lose some); one glass window in three gets an open shutter, a trapdoor on
   the outside face beside it.
-- **Walls:** 2–4 single wall-fill blocks knocked out or, in wood, rotted to a
+- **Walls:** 4–7 single wall-fill blocks knocked out or, in wood, rotted to a
   top slab. Never in a storey's floor or ceiling row, never within a cell of
   a door, never in the frame.
-- **Overgrowth:** cobwebs in some rooms' upper corners and the attic's
+- **Overgrowth** (1.6× the shared rates): cobwebs in some rooms' upper corners and the attic's
   eaves; vines down the outside of the wettest wall cells (weathering's wet
   score); grass and ferns (dead bushes on sand) at the wall foot.
 

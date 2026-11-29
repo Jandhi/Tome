@@ -60,7 +60,7 @@ impl Condition {
         match self {
             Condition::New => 0.6,
             Condition::Aged => 1.0,
-            Condition::Decrepit => 1.2,
+            Condition::Decrepit => 1.35,
             Condition::Ruin => 1.5,
         }
     }

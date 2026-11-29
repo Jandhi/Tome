@@ -282,7 +282,7 @@ one (a settlement run prints a note when that happens).
   reaches every step. Heavy unless pinned; each house still rolls its own
   age between 0.75 and 1 of its level's, so neighbours differ.
 - `condition` says how well kept the house is (docs/plans/building_conditions.md).
-  It scales the weathering age (new 0.6, aged 1, decrepit 1.2, ruin 1.5) and
+  It scales the weathering age (new 0.6, aged 1, decrepit 1.35, ruin 1.5) and
   damages the finished house: `decrepit` gets small damage (roof holes worn
   at their edges, broken panes, open shutters, a few knocked-out wall
   blocks, cobwebs, vines, grass at the wall foot) and stays lived in; `ruin`
