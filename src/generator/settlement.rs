@@ -1783,23 +1783,23 @@ pub async fn generate_settlement_with(
                                 }
                             }
                         }
+                        // Whether the house owns a plot (some core rows and the
+                        // odd middle-ring house don't: they back straight onto
+                        // their neighbours). Manors always do.
+                        let has_plot = manor_here.is_some()
+                            || crate::generator::city_houses::plots::has_plot(seed, lot_ring[lot_idx], lot_idx, ti, fi, cursor);
                         // A back door onto the garden: outside the core the garden
                         // behind is reserved; in the core only where two free cells
-                        // lie behind the middle of the back wall, so it never opens
-                        // onto a neighbour.
+                        // lie behind the back wall the door goes in, so it never
+                        // opens onto a neighbour.
                         {
                             let ring = lot_ring[lot_idx];
                             let road = P2::from(frontage.outward);
                             let into = P2::new(-road.x, -road.y);
-                            let b = footprint.bounds();
-                            let mid = b.min() + P2::new(b.size.x / 2, b.size.y / 2);
-                            // Step from the middle out past the back wall.
-                            let mut p = mid;
-                            while footprint.rects().iter().any(|r| r.contains(p)) {
-                                p = p + into;
-                            }
-                            let clear = plot.is_usable(p) && plot.is_usable(p + into) && lot.contains(&p) && lot.contains(&(p + into));
+                            let clear = crate::generator::city_houses::plots::behind_back_wall(footprint.rects(), into)
+                                .is_some_and(|p| plot.is_usable(p) && plot.is_usable(p + into) && lot.contains(&p) && lot.contains(&(p + into)));
                             bctx.back_door = manor_here.is_none()
+                                && has_plot
                                 && (ring != crate::generator::city_houses::plots::Ring::Core || clear);
                         }
                         let owner = next_owner;
@@ -1895,7 +1895,7 @@ pub async fn generate_settlement_with(
                                     let end = ((cursor + fw + gap) as usize).min(frontage.cells.len());
                                     // Outside the core, hold the garden behind the house
                                     // now, so later houses on this lot leave it free.
-                                    if ring != crate::generator::city_houses::plots::Ring::Core {
+                                    if has_plot && ring != crate::generator::city_houses::plots::Ring::Core {
                                         let into = P2::new(-P2::from(frontage.outward).x, -P2::from(frontage.outward).y);
                                         for &f in &frontage.cells[cursor as usize..end] {
                                             let mut p = f;
@@ -1918,6 +1918,7 @@ pub async fn generate_settlement_with(
                                         building,
                                         ring,
                                         lot: lot_idx,
+                                        has_plot,
                                         ramp_cells,
                                         entrances,
                                     });
@@ -2021,6 +2022,17 @@ pub async fn generate_settlement_with(
     // (and its side gap), claimed as its own so the open-space pass and the
     // street lamps leave it alone, and furnished after the roads are signed.
     let gardens = crate::generator::city_houses::plots::plan_gardens(editor.world(), &placed_houses, &sub_blocks);
+    {
+        use crate::generator::city_houses::plots::Ring;
+        let count = |ring: Ring, plot: bool| placed_houses.iter().filter(|h| h.ring == ring && h.has_plot == plot).count();
+        println!(
+            "Plots: core {}/{} houses, middle {}/{}, outer {}/{}; {} gardens",
+            count(Ring::Core, true), count(Ring::Core, true) + count(Ring::Core, false),
+            count(Ring::Middle, true), count(Ring::Middle, true) + count(Ring::Middle, false),
+            count(Ring::Outer, true), count(Ring::Outer, true) + count(Ring::Outer, false),
+            gardens.len(),
+        );
+    }
     for g in &gardens {
         for &c in &g.cells {
             editor.world_mut().claim(c, crate::generator::BuildClaim::Building(g.building));
