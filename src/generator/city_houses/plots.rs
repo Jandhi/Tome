@@ -9,9 +9,16 @@
 //! gaps, 3/7/10 deep). Lots are graded per piece as blocks are cut
 //! (`districts::subdivide::subdivide_block_graded`).
 //!
-//! Settlement placement reserves a house's ground behind it outside the core,
-//! and asks for a back door where there is ground behind
-//! (`BuildingContext::back_door`; in the core only with two free cells behind).
+//! Not every house owns a plot ([`has_plot`], [`Ring::plot_chance`]): 40% of
+//! core terrace rows (rolled per row, so a street reads as one terrace), 85%
+//! of middle-ring houses and every outer-ring house and manor. A house
+//! without one holds no ground, gets no back door and no garden, so the next
+//! row may build right up against its back wall.
+//!
+//! Settlement placement reserves a plot's ground behind the house outside the
+//! core, and asks for a back door where there is ground behind
+//! (`BuildingContext::back_door`; in the core only with two free cells behind
+//! the back wall the door goes in, [`behind_back_wall`]).
 //! After the houses are placed, [`plan_gardens`] hands every house the strip
 //! of its lot behind it (plus its side gap), stepping over door ramps
 //! ([`door_cells`]); outer-ring yards also take the lot's leftover ground, and
@@ -27,7 +34,8 @@ use crate::editor::{Editor, World};
 use crate::generator::buildings::BuildingID;
 use crate::generator::buildings_v2::HouseOutput;
 use crate::generator::BuildClaim;
-use crate::geometry::{Cardinal, Point2D, Point3D, CARDINALS_2D};
+use crate::geometry::{Cardinal, Point2D, Point3D, Rect2D, CARDINALS_2D};
+use crate::noise::{Seed, RNG};
 
 /// How far a block lies from the town centre.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +81,65 @@ impl Ring {
             Ring::Outer => 10,
         }
     }
+
+    /// Percent chance a house here owns a plot. In the core it is rolled once
+    /// per terrace row (see [`has_plot`]), so whole rows back onto their
+    /// neighbours; elsewhere once per house.
+    pub fn plot_chance(self) -> i32 {
+        match self {
+            Ring::Core => 40,
+            Ring::Middle => 85,
+            Ring::Outer => 100,
+        }
+    }
+}
+
+/// Whether the house at `cursor` on frontage `frontage` of tier `tier` of lot
+/// `lot` owns a plot. Keyed off the town seed and the slot rather than drawn
+/// from the town stream, so it changes no other choice. A house without one
+/// holds no ground behind it, gets no back door and no garden: the next row
+/// may build right up against it, as in the densest streets.
+pub fn has_plot(seed: Seed, ring: Ring, lot: usize, tier: usize, frontage: usize, cursor: i32) -> bool {
+    let key = match ring {
+        Ring::Core => format!("plot:{lot}:{tier}:{frontage}"),
+        _ => format!("plot:{lot}:{tier}:{frontage}:{cursor}"),
+    };
+    RNG::from_seed_and_string(seed, &key).percent(ring.plot_chance())
+}
+
+/// The first cell outside the footprint behind the middle of its longest
+/// straight back wall (the wall whose outside faces `into`): where
+/// `walls::place_back_door` puts a back door.
+pub fn behind_back_wall(rects: &[Rect2D], into: Point2D) -> Option<Point2D> {
+    let inside = |p: Point2D| rects.iter().any(|r| r.contains(p));
+    // Back-edge cells, keyed by their depth along `into`, then by position
+    // along the wall.
+    let along = Point2D::new(into.y.abs(), into.x.abs());
+    let depth = |p: Point2D| p.x * into.x + p.y * into.y;
+    let pos = |p: Point2D| p.x * along.x + p.y * along.y;
+    let mut edge: Vec<Point2D> = rects
+        .iter()
+        .flat_map(|r| {
+            (r.min().x..r.min().x + r.size.x).flat_map(move |x| (r.min().y..r.min().y + r.size.y).map(move |z| Point2D::new(x, z)))
+        })
+        .filter(|&p| !inside(p + into))
+        .collect();
+    edge.sort_by_key(|&p| (depth(p), pos(p)));
+    edge.dedup();
+    let mut best: Option<(usize, Point2D)> = None;
+    let mut i = 0;
+    while i < edge.len() {
+        let mut j = i + 1;
+        while j < edge.len() && depth(edge[j]) == depth(edge[i]) && pos(edge[j]) == pos(edge[j - 1]) + 1 {
+            j += 1;
+        }
+        let len = j - i;
+        if best.map_or(true, |(l, _)| len > l) {
+            best = Some((len, edge[i + len / 2]));
+        }
+        i = j;
+    }
+    best.map(|(_, mid)| mid + into)
 }
 
 /// Grades ground into [`Ring`]s by distance from the urban centroid: the
@@ -130,6 +197,9 @@ pub struct PlacedHouse {
     pub building: BuildingID,
     pub ring: Ring,
     pub lot: usize,
+    /// Whether the house owns a plot ([`has_plot`]); without one it gets no
+    /// garden.
+    pub has_plot: bool,
     /// Cells the house's door steps stand on (see [`door_cells`]): no garden
     /// takes them, so its soil never buries a step.
     pub ramp_cells: Vec<Point2D>,
@@ -189,6 +259,9 @@ pub fn plan_gardens(world: &World, houses: &[PlacedHouse], lots: &[HashSet<Point
     let mut taken: HashSet<Point2D> = HashSet::default();
     let mut gardens = Vec::new();
     for (hi, h) in houses.iter().enumerate() {
+        if !h.has_plot {
+            continue;
+        }
         let lot = &lots[h.lot];
         let road = Point2D::from(h.outward);
         let into = Point2D::new(-road.x, -road.y);
@@ -650,4 +723,38 @@ pub fn plan_walls(gardens: &[Garden], owners: &HashMap<Point2D, usize>, fences: 
         }
     }
     walls
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn back_wall_probe_follows_the_longest_back_wall() {
+        // An L: a 10-wide core (x 0..10, z 0..6) and a 3-wide wing reaching
+        // further back (x 0..3, z 6..10). Away from the road is +z. The
+        // longest back wall is the core's x 3..10 run, so the probe lands
+        // behind its middle, not behind the bounds centre (x 5) in the wing
+        // or the wing's own back wall.
+        let rects = [
+            Rect2D::new(Point2D::new(0, 0), Point2D::new(10, 6)),
+            Rect2D::new(Point2D::new(0, 6), Point2D::new(3, 4)),
+        ];
+        assert_eq!(behind_back_wall(&rects, Point2D::new(0, 1)), Some(Point2D::new(6, 6)));
+        // A plain box: behind the middle of its back wall.
+        let rects = [Rect2D::new(Point2D::new(0, 0), Point2D::new(7, 5))];
+        assert_eq!(behind_back_wall(&rects, Point2D::new(-1, 0)), Some(Point2D::new(-1, 2)));
+    }
+
+    #[test]
+    fn plot_rolls_per_row_in_the_core_and_always_outside() {
+        let seed = Seed(42);
+        for lot in 0..50 {
+            let row = has_plot(seed, Ring::Core, lot, 0, 0, 0);
+            assert!((0..30).all(|c| has_plot(seed, Ring::Core, lot, 0, 0, c) == row));
+            assert!(has_plot(seed, Ring::Outer, lot, 0, 0, 3));
+        }
+        let with = (0..200).filter(|&l| has_plot(seed, Ring::Core, l, 0, 0, 0)).count();
+        assert!((40..120).contains(&with), "core rows with plots: {with}/200");
+    }
 }
