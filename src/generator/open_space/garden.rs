@@ -399,7 +399,7 @@ pub async fn furnish_garden(
     let col = |c: Point2D| c.x * across.x + c.y * across.y;
     let mut ctx = Pieces { editor, fence: &fence_set, from_wall: &from_wall, into, centre, style, kit, taken: HashSet::default() };
     // Layouts that fill their whole bed set their pieces first, on clear bed.
-    if matches!(layout, GardenLayout::Kitchen | GardenLayout::Flowers | GardenLayout::Orchard | GardenLayout::WorkYard) {
+    if matches!(layout, GardenLayout::Vegetable | GardenLayout::Flowers | GardenLayout::Orchard | GardenLayout::WorkYard) {
         let pieces = style.pieces_for(layout);
         if !pieces.is_empty() {
             let free: Vec<Point2D> = bed.iter().copied().filter(|c| !big_trees.iter().any(|&t| near(t, *c, 1))).collect();
