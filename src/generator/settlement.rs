@@ -488,7 +488,7 @@ pub struct SettlementOptions {
     /// tag its blocks with an owner, for close-up renders after the run.
     pub closeups: bool,
     /// Weathering for every house (`--weathering`); a `--spec` house that
-    /// pins its own keeps it. Off by default.
+    /// pins its own keeps it. Heavy by default (`--weathering none` turns it off).
     pub weathering: crate::generator::buildings_v2::walls::Weathering,
 }
 

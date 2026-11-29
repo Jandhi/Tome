@@ -79,7 +79,7 @@ fits its street. A spec too big for every lot is reported as not built; see
 | `attic` | `true`, `false` | follows `roof` (see below) |
 | `knee_wall` | `true`, `false` | off |
 | `tall_top_floor` | `true`, `false` | off |
-| `weathering` | `none`, `light`, `heavy` | none |
+| `weathering` | `none`, `light`, `heavy` | heavy |
 | `dormers` | `true`, `false` | on for medieval, off otherwise |
 | `roof_trim` | `true`, `false` | on for medieval, off otherwise |
 | `site` | `{ origin: [x, z], front_door }`, mostly written by the generator | where the house stood; `origin` places it in a settlement (see below) |
@@ -278,7 +278,8 @@ one (a settlement run prints a note when that happens).
   blocks without a ramp keep their look (see docs/plans/house_weathering.md). `light` stops at the first
   level (one step along a ramp of three or more, nothing on a two-step wear
   ramp such as cobblestone → tuff; moss and bleaching still show); `heavy`
-  reaches every step. Off unless pinned while the look is reviewed.
+  reaches every step. Heavy unless pinned; each house still rolls its own
+  age between 0.75 and 1 of its level's, so neighbours differ.
 - `dormers` (on for medieval unless pinned `false`) asks for gable dormers (a plastered face with a two-high
   window under a small pitched roof) on the eaves of `{ gable: stairs }` and
   `{ gable: double }` roofs, front side first, up to three per eave. A request:

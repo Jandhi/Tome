@@ -3,8 +3,11 @@
 Status (2026-11-29):
 - **Phase 1 done:** connection fixes, load-time validation, ramps, and the
   `--ramps` swatch check.
-- **Phase 2 built:** the whole exterior shell, off by default, awaiting a look
-  before it's turned on. This also covers the foundation, and the roof's
+- **Phase 2 built:** the whole exterior shell. **On by default, heavy**
+  (since 2026-11-29, after the look was reviewed on desert, medieval,
+  lakeside and swamp towns); `--weathering none` turns it off. Each house
+  and garden wall rolls its own age between 0.75× and 1× its level's
+  (`house_age`), so neighbours differ. This also covers the foundation, and the roof's
   baseline patches (roof-specific drips are still phase 3).
 - **Phases 3–5 to come.**
 
@@ -132,9 +135,10 @@ ways:
     threshold.
 
   Glass becomes stained glass of the colour, so windows still read.
-- **How to try it:** the `weathering: none | light | heavy` spec field, and
-  `--houses --weathering <level>`. With it off, houses are block-for-block
-  identical to before, checked against earlier output for all three cultures.
+- **Levels:** the `weathering: none | light | heavy` spec field, and
+  `--weathering <level>` for `--houses` and town runs; heavy when open.
+  With `none`, houses are block-for-block identical to before weathering
+  existed (checked for all three cultures).
 
 ## Problem
 

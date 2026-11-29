@@ -55,19 +55,20 @@ use crate::util::{HashMap, HashSet};
 use super::super::pipeline::BuildCtx;
 use super::segments::{OpeningKind, WallSegments, segment_cells};
 
-/// How weathered a house is.
+/// How weathered a house is. Heavy by default; `none` builds plain blocks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Weathering {
-    /// Plain blocks (the default until the look is signed off).
-    #[default]
+    /// Plain blocks.
     None,
     Light,
+    #[default]
     Heavy,
 }
 
 impl Weathering {
-    /// Multiplier on the combined score.
+    /// Multiplier on the combined score, before the per-house roll
+    /// ([`house_age`]).
     pub fn age(self) -> f32 {
         match self {
             Weathering::None => 0.0,
@@ -75,6 +76,17 @@ impl Weathering {
             Weathering::Heavy => 1.0,
         }
     }
+}
+
+/// Each house (and garden wall) rolls its own age between this share of its
+/// level's and the full value, so neighbours differ: one crisper, one more
+/// worn.
+const AGE_ROLL_MIN: f32 = 0.75;
+
+/// The age a house weathers at: its level's, scaled by a roll from `seed`
+/// in `AGE_ROLL_MIN..=1`.
+fn house_age(level: Weathering, seed: u32) -> f32 {
+    level.age() * (AGE_ROLL_MIN + (1.0 - AGE_ROLL_MIN) * hash01(seed.wrapping_add(7), 0, 0, 0))
 }
 
 /// Levels a score is cut into: clean, worn, weathered, and a rare deep level
@@ -614,7 +626,8 @@ pub async fn weather_house(
     let seed = ctx.rng.next_i64() as u32;
     let boosts = Boosts::from_walls(walls, seed);
     let editor: &Editor = &*ctx.editor;
-    weather(editor, &ctx.data.materials, &mut *ctx.rng, WeatherField::new(level, seed, ground_y, base_wet), &boosts, shell).await
+    let field = WeatherField { age: house_age(level, seed), ..WeatherField::new(level, seed, ground_y, base_wet) };
+    weather(editor, &ctx.data.materials, &mut *ctx.rng, field, &boosts, shell).await
 }
 
 /// Weather any placed `cells` (build-area local) that aren't a house, such as
@@ -646,7 +659,11 @@ pub async fn weather_cells(
         let g = column_ground.entry((p.x, p.z)).or_insert(p.y);
         *g = (*g).min(p.y);
     }
-    let field = WeatherField { column_ground: Some(column_ground), ..WeatherField::new(level, seed, ground_y, base_wet) };
+    let field = WeatherField {
+        age: house_age(level, seed),
+        column_ground: Some(column_ground),
+        ..WeatherField::new(level, seed, ground_y, base_wet)
+    };
     weather(editor, materials, rng, field, &Boosts { exposure, ..Default::default() }, cells).await
 }
 

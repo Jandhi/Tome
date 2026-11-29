@@ -226,7 +226,7 @@ pub struct BuildingContext {
     /// Halls and Manors only: a 4-block-high top floor. See `Frame::top_floor_extra`.
     pub tall_top_floor: bool,
     /// How weathered the house's exterior shell is (see `walls::weathering`).
-    /// Off by default.
+    /// Heavy by default; `None` builds plain blocks.
     pub weathering: walls::Weathering,
     /// Base wetness for weathering (`climate::Climate::base_wetness`): the
     /// culture's home climate unless the caller knows the biome the house
@@ -280,7 +280,7 @@ impl BuildingContext {
             engawa: false,
             knee_wall: false,
             tall_top_floor: false,
-            weathering: walls::Weathering::None,
+            weathering: walls::Weathering::default(),
             wetness: culture.home_climate().base_wetness(),
             dormers: culture.roof_detail(),
             roof_trim: culture.roof_detail(),

@@ -30,7 +30,8 @@ const CLOSEUP_PX: u32 = 16;
 /// House specs a settlement run builds, `(file name, spec)`.
 pub type SettlementSpecs = Vec<(String, HouseSpec)>;
 
-/// `--weathering none|light|heavy` for a settlement run (none when absent).
+/// `--weathering none|light|heavy` for a settlement run (heavy, the default,
+/// when absent).
 pub fn settlement_weathering() -> anyhow::Result<crate::generator::buildings_v2::walls::Weathering> {
     let args: Vec<String> = std::env::args().collect();
     match args.iter().position(|a| a == "--weathering").and_then(|i| args.get(i + 1)) {

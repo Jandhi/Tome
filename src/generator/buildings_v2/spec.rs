@@ -27,7 +27,7 @@
 //! | `footprint` | `footprint`, inside the plot; `floors`: the frame's `floors` stream |
 //! | `engawa`, `jetty` | `engawa`, `jetty`: the culture's chances |
 //! | `knee_wall`, `tall_top_floor` | not drawn: off |
-//! | `weathering` | not drawn: `none` |
+//! | `weathering` | not drawn: `heavy` |
 //! | `dormers`, `roof_trim` | not drawn: on for medieval, off otherwise (`Culture::roof_detail`; gable roofs only, dormers need a stair or double pitch and a long enough eave) |
 //! | `timber` | `timber` (medieval; plain elsewhere) |
 //! | `cellar` | `cellar`: the size class's chance and a uniform theme |
@@ -63,7 +63,7 @@
 //! engawa: false
 //! knee_wall: false
 //! tall_top_floor: false
-//! weathering: none
+//! weathering: heavy
 //! dormers: true
 //! roof_trim: true
 //! timber: { decorated: { spacing: 3 } }
@@ -139,7 +139,7 @@ pub struct HouseSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tall_top_floor: Option<bool>,
     /// Wall weathering (`none`, `light`, `heavy`; see `walls::weathering`).
-    /// Open = none, until the look is signed off.
+    /// Open = heavy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weathering: Option<super::walls::Weathering>,
     /// Gable dormers on the eaves of stair- and double-pitch gable roofs,

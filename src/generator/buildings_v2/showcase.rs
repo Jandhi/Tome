@@ -524,8 +524,9 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
             dir_name.push_str("-rects");
         }
     }
-    if let Some(w) = opts.weathering.filter(|w| *w != super::walls::Weathering::None) {
-        dir_name.push_str(&format!("-weathered-{}", serde_yaml::to_string(&w)?.trim()));
+    // Heavy is the default; any other level asked for gets its own directory.
+    if let Some(w) = opts.weathering.filter(|w| *w != super::walls::Weathering::default()) {
+        dir_name.push_str(&format!("-weathering-{}", serde_yaml::to_string(&w)?.trim()));
     }
     if let Some(l) = &opts.lighting {
         dir_name.push_str(&format!("-{}", l.tag()));
