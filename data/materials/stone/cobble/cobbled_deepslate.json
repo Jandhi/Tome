@@ -1,6 +1,7 @@
 {
     "id": "cobbled_deepslate",
     "connections": {
+        "charred" : "blackstone",
         "lighter": "deepslate",
         "darker": "basalt"
     },

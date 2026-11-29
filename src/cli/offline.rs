@@ -28,6 +28,7 @@ pub async fn run_offline(snapshot_path: &str, seed_arg: Option<&str>, specs: Set
         closeups: out.has(Artifact::Closeups),
         weathering: super::settlement_weathering()?,
         vibes: super::settlement_vibes()?,
+        fire: super::settlement_fire(),
         ..Default::default()
     };
     let mut report = generate_settlement_with(&mut editor, seed, super::settlement_culture()?, &options).await;

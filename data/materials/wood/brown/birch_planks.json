@@ -1,6 +1,7 @@
 {
     "id" : "birch_planks",
     "connections" : {
+        "charred" : "dark_oak_planks",
         "darker" : "oak_planks"
     },
     "blocks" : {

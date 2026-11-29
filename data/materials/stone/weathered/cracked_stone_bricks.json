@@ -1,6 +1,7 @@
 {
     "id": "cracked_stone_bricks",
     "connections": {
+        "charred" : "deepslate_bricks",
         "more_worn": "tuff_bricks"
     },
     "blocks": {

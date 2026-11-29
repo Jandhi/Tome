@@ -70,6 +70,30 @@ pub struct Stray {
     pub ruin: f32,
 }
 
+/// A town fire's odds (`fire` in the YAML).
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Fire {
+    /// Percent of towns that have one.
+    pub chance: f32,
+    /// Blocks from where it started to where it stops.
+    pub radius: f32,
+    /// Percent odds a house burns right where it started.
+    pub peak: f32,
+}
+
+impl Fire {
+    /// Whether a house at `at` burns in a fire that started at `origin`:
+    /// `peak` odds there, easing off with the square of the distance to
+    /// nothing at `radius`.
+    pub fn burns(&self, origin: Point2D, at: Point2D, rng: &mut RNG) -> bool {
+        let d = (((at.x - origin.x).pow(2) + (at.y - origin.y).pow(2)) as f32).sqrt();
+        let t = (d / self.radius.max(1.0)).min(1.0);
+        let odds = self.peak * (1.0 - t * t);
+        (rng.rand_i32(10_000) as f32) < odds * 100.0
+    }
+}
+
 /// `data/district_vibes.yaml`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,6 +104,7 @@ pub struct VibeData {
     pub cluster: f32,
     /// Wavelength of the decay noise, in blocks.
     pub cluster_scale: f32,
+    pub fire: Fire,
     /// By name, in name order.
     pub vibes: BTreeMap<String, Vibe>,
 }

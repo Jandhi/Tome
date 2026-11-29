@@ -1,6 +1,7 @@
 {
     "id" : "spruce_planks",
     "connections" : {
+        "charred" : "dark_oak_planks",
         "darker" : "dark_oak_planks",
         "lighter" : "oak_planks"
     },

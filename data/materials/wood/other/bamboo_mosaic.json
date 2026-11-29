@@ -1,5 +1,6 @@
 {
     "id" : "bamboo_mosaic",
+    "connections" : { "charred" : "dark_oak_planks" },
     "blocks" : {
         "block"   : "minecraft:bamboo_mosaic",
         "stairs"  : "minecraft:bamboo_mosaic_stairs",

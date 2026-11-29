@@ -48,6 +48,17 @@ ruin.
 vibes in district order, cycled, instead of rolling them; an unknown name is
 refused before anything is generated.
 
+## Town fires
+
+In `fire.chance` percent of towns (25; `--fire` forces one) a fire starts at
+the middle of a random urban lot, on the town's own `town_fire` stream. Every
+house within `fire.radius` blocks (40) burns with odds of `fire.peak` percent
+(95) where it started, easing off with the square of the distance to nothing
+at the radius, on the house's own `fire` stream. So the heart of it burns
+almost whole and the edge is ragged. A fire overrides the vibe's roll, but
+not a pinned spec, and a manor is never burnt (decrepit instead).
+`metrics.json` records `fire_origin`.
+
 ## What follows from the condition
 
 - **Ruins:** no household (no NPCs). Their garden is the `overgrown` layout:
@@ -55,6 +66,10 @@ refused before anything is generated.
   - no props, lantern or set piece;
   - the beds tall grass, ferns and bushes (dead bushes on sand), and a
     self-sown tree half the time.
+- **Burnt houses:** no household either. Their garden is the `scorched`
+  layout: fence, gate and path kept; no props, lantern, set piece, tree or
+  tufts; the ground burnt to coarse dirt and gravel, a dead bush here and
+  there.
 - **Decrepit houses:** the household is one wealth tier poorer than the
   house's size says (`Wealth::poorer`).
 - **Reports:** `metrics.json` records `district_vibes` and

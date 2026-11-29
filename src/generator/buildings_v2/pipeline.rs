@@ -325,7 +325,7 @@ pub async fn build_house(
     // drip stains) and reads each block back as finally placed. A ruin
     // weathers what is left once it has collapsed, below.
     let cond = bctx.condition;
-    let mut weathered = if cond == Condition::Ruin {
+    let mut weathered = if matches!(cond, Condition::Ruin | Condition::Burnt) {
         Default::default()
     } else {
         weather_house(&mut ctx.on(&mut seed.stream("weathering")), &wall_segs, bctx.weathering, cond.weathering_scale(), bctx.wetness, &shell, &HashSet::default()).await
@@ -420,6 +420,14 @@ pub async fn build_house(
                 + condition::wall_foot_plants(editor, &parts, &mut cond_rng, 2.0).await;
             damage.vines = condition::vines(editor, &parts, &wet, &mut cond_rng, 2.0).await;
             damage.cobwebs = condition::cobwebs(editor, &parts, &keep_out, &mut cond_rng, 0.5).await;
+            npc_anchors.clear();
+            damage
+        }
+        Condition::Burnt => {
+            // No weathering or growth after a fire: charring and soot are its
+            // own pass's.
+            let (damage, cut) = condition::burn_house(&mut ctx.on(&mut cond_rng), &parts).await;
+            condition::check_ruin(ctx.editor, &parts, &cut)?;
             npc_anchors.clear();
             damage
         }
