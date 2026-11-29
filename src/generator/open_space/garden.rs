@@ -16,7 +16,7 @@ use crate::generator::BuildClaim;
 use crate::geometry::{square_in, Point2D, Point3D, CARDINALS_2D};
 use crate::noise::{hash01, value_noise, RNG};
 use crate::generator::paths::cheapest_route;
-use crate::generator::terrain::{bamboo_clump, generate_tree, wood_palette, Tree};
+use crate::generator::terrain::{bamboo_clump, carve_pond, generate_tree, wood_palette, PondSize, Tree};
 
 use super::props::{cardinal_facing, is_path, place_bench, put, put_forced, stone_lantern};
 use super::garden_style::GardenStyle;
@@ -568,7 +568,7 @@ pub async fn furnish_garden(
             }
         }
         GardenLayout::Pond => {
-            let water = carve_pond(editor, &bed, &from_wall, &big_trees, &height_at, rng).await;
+            let water = garden_pond(editor, &bed, &from_wall, &big_trees, rng).await;
             // Rocks on the rim, lily pads on the water.
             let rim: Vec<Point2D> = bed
                 .iter()
@@ -685,6 +685,36 @@ pub async fn furnish_garden(
         put(editor, c.x, h, c.y, tuft).await;
     }
     (layout, walled)
+}
+
+/// The garden pond: in the middle of the bed, seeded at the middle of the
+/// garden's depth nearest its middle column, up to a fifth of the bed, on
+/// cells two or more from the wall with the bed all round and clear of trees.
+/// Returns its cells.
+async fn garden_pond(
+    editor: &Editor,
+    bed: &[Point2D],
+    from_wall: &HashMap<Point2D, i32>,
+    trees: &[Point2D],
+    rng: &mut RNG,
+) -> HashSet<Point2D> {
+    let bed_set: HashSet<Point2D> = bed.iter().copied().collect();
+    let ok = |c: Point2D| {
+        from_wall.get(&c).is_some_and(|&d| d >= 2)
+            && square_in(&bed_set, c, 1)
+            && !trees.iter().any(|t| (t.x - c.x).abs().max((t.y - c.y).abs()) <= 2)
+    };
+    let mut seeds: Vec<Point2D> = bed.iter().copied().filter(|&c| ok(c)).collect();
+    let deepest = seeds.iter().map(|c| from_wall[c]).max().unwrap_or(0);
+    let n = seeds.len().max(1) as i32;
+    let mid = seeds.iter().fold(Point2D::new(0, 0), |a, c| a + *c) / n;
+    seeds.sort_by_key(|c| ((from_wall[c] - (deepest + 2) / 2).abs() * 4 + (c.x - mid.x).abs() + (c.y - mid.y).abs(), c.x, c.y));
+    let size = PondSize { min_cells: 3, max_cells: (bed.len() / 5).clamp(3, 18) };
+    let salt = rng.next_i64() as u32;
+    carve_pond(editor, &seeds, &ok, size, Some("minecraft:mud"), salt)
+        .await
+        .map(|p| p.cells.into_iter().collect())
+        .unwrap_or_default()
 }
 
 /// Whether a garden is walled and closed rather than fenced, by its culture's
@@ -813,53 +843,6 @@ async fn japanese_extras(editor: &Editor, free: &[Point2D], fence: &HashSet<Poin
     }
 }
 
-/// A pond carved in the middle of the bed: up to a fifth of it, spread from
-/// the cell deepest in the garden on noise, kept to cells level with that one
-/// so the water stays in, and clear of trees. Returns its cells.
-async fn carve_pond(
-    editor: &Editor,
-    bed: &[Point2D],
-    from_wall: &HashMap<Point2D, i32>,
-    trees: &[Point2D],
-    height_at: &dyn Fn(Point2D) -> Option<i32>,
-    rng: &mut RNG,
-) -> HashSet<Point2D> {
-    let bed_set: HashSet<Point2D> = bed.iter().copied().collect();
-    let ok = |c: Point2D| {
-        from_wall.get(&c).is_some_and(|&d| d >= 2)
-            && square_in(&bed_set, c, 1)
-            && !trees.iter().any(|t| (t.x - c.x).abs().max((t.y - c.y).abs()) <= 2)
-    };
-    let mut seeds: Vec<Point2D> = bed.iter().copied().filter(|&c| ok(c)).collect();
-    // The middle of the garden's depth, nearest its middle column.
-    let deepest = seeds.iter().map(|c| from_wall[c]).max().unwrap_or(0);
-    let n = seeds.len().max(1) as i32;
-    let mid = seeds.iter().fold(Point2D::new(0, 0), |a, c| a + *c) / n;
-    seeds.sort_by_key(|c| ((from_wall[c] - (deepest + 2) / 2).abs() * 4 + (c.x - mid.x).abs() + (c.y - mid.y).abs(), c.x, c.y));
-    let Some(&first) = seeds.first() else { return HashSet::default() };
-    let Some(h0) = height_at(first) else { return HashSet::default() };
-    let target = (bed.len() / 5).clamp(3, 18);
-    let salt = rng.next_i64() as u32;
-    let score = |a: &Point2D| ((a.x - first.x).pow(2) + (a.y - first.y).pow(2)) as f32 + 3.0 * hash01(a.x, a.y, salt);
-    let mut water: HashSet<Point2D> = HashSet::default();
-    let mut frontier = vec![first];
-    while water.len() < target && !frontier.is_empty() {
-        frontier.sort_by(|a, b| score(a).partial_cmp(&score(b)).unwrap().then((a.x, a.y).cmp(&(b.x, b.y))));
-        let c = frontier.remove(0);
-        if water.contains(&c) || !ok(c) || height_at(c) != Some(h0) {
-            continue;
-        }
-        water.insert(c);
-        for d in CARDINALS_2D {
-            frontier.push(c + d);
-        }
-    }
-    for &c in &water {
-        put_forced(editor, c.x, h0 - 2, c.y, "minecraft:mud").await;
-        put_forced(editor, c.x, h0 - 1, c.y, "minecraft:water").await;
-    }
-    water
-}
 
 
 
