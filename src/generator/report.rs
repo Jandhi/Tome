@@ -36,6 +36,12 @@ pub struct SettlementReport {
     pub buildings_by_size: Vec<(String, usize)>,
     /// `(RoofStyle, count)`.
     pub buildings_by_roof: Vec<(String, usize)>,
+    /// `(condition, count)` over the town's houses (`buildings_v2::condition`).
+    #[serde(default)]
+    pub buildings_by_condition: Vec<(String, usize)>,
+    /// `(district, vibe)` (`districts::vibe`), by district.
+    #[serde(default)]
+    pub district_vibes: Vec<(String, String)>,
     pub industrial_placed: usize,
     pub industrial_attempted: usize,
     pub rural_buildings: usize,

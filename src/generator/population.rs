@@ -359,6 +359,15 @@ impl Wealth {
         }
     }
 
+    /// One tier down (a run-down house's household); poor stays poor.
+    pub fn poorer(self) -> Self {
+        match self {
+            Wealth::Poor | Wealth::Modest => Wealth::Poor,
+            Wealth::Wealthy => Wealth::Modest,
+            Wealth::Elite => Wealth::Wealthy,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Wealth::Poor => "Poor",

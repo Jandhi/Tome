@@ -287,8 +287,8 @@ one (a settlement run prints a note when that happens).
   at their edges, broken panes, open shutters, a few knocked-out wall
   blocks, cobwebs, vines, grass at the wall foot) and stays lived in; `ruin`
   collapses (a noise cut from the top, notches, breaches, most furniture
-  gone, rubble, weathered after) and has no NPCs. Aged unless pinned; towns
-  don't roll it yet.
+  gone, rubble, weathered after) and has no NPCs. Aged unless pinned in `--houses`;
+  a town rolls it from its district's vibe (docs/plans/district_vibes.md).
 - `dormers` (on for medieval unless pinned `false`) asks for gable dormers (a plastered face with a two-high
   window under a small pitched roof) on the eaves of `{ gable: stairs }` and
   `{ gable: double }` roofs, front side first, up to three per eave. A request:

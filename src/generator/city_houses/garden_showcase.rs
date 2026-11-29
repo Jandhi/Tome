@@ -174,6 +174,7 @@ pub async fn run_garden_showcase(
                             has_plot: true,
                             ramp_cells,
                             entrances,
+                            overgrown: false,
                         });
                     }
                     Err(e) => println!("{culture:?} {ring:?} house {i}: build failed, skipped: {e}"),
