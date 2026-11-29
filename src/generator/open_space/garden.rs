@@ -18,6 +18,7 @@ use crate::generator::buildings::BuildingID;
 use crate::generator::BuildClaim;
 use crate::geometry::{Point2D, Point3D, CARDINALS_2D};
 use crate::noise::RNG;
+use crate::generator::terrain::{generate_tree, wood_palette, Tree};
 
 use super::props::{cardinal_facing, is_path, place_bench, put, put_forced};
 use super::garden_features::{self, Kit};
@@ -378,8 +379,8 @@ pub async fn furnish_garden(
             if let Some(soil) = &style.trees.soil {
                 put_forced(editor, c.x, h - 1, c.y, soil).await;
             }
-            let azalea = layout == GardenLayout::Moss;
-            shade_tree(editor, c, h, &style.trees.wood, azalea, rng).await;
+            let tree = if layout == GardenLayout::Moss { Tree::AzaleaShade } else { Tree::Shade };
+            generate_tree(tree, editor, Point3D::new(c.x, h, c.y), rng, &wood_palette(&style.trees.wood)).await;
             big_trees.push(c);
         }
         // Nothing grows right under the trunk.
@@ -444,7 +445,7 @@ pub async fn furnish_garden(
                     continue;
                 }
                 let Some(h) = height_at(c) else { continue; };
-                fruit_tree(editor, c, h, theme.wood).await;
+                generate_tree(Tree::Fruit, editor, Point3D::new(c.x, h, c.y), rng, &wood_palette(theme.wood)).await;
                 trees.push(c);
             }
             // A hive beside one trunk, for the blossom.
@@ -492,7 +493,7 @@ pub async fn furnish_garden(
                     continue;
                 }
                 let Some(h) = height_at(c) else { continue; };
-                palm_tree(editor, c, h, rng).await;
+                generate_tree(Tree::Palm, editor, Point3D::new(c.x, h, c.y), rng, &wood_palette("jungle")).await;
                 palms.push(c);
                 occupied.insert(c);
             }
@@ -926,26 +927,6 @@ pub(super) async fn bamboo_clump(editor: &Editor, c: Point2D, bed: &[Point2D], h
     cells
 }
 
-/// A date palm: a jungle-log trunk five to seven high under a star of fronds,
-/// long ones to the four sides drooping at the tips, short ones to the corners.
-async fn palm_tree(editor: &Editor, c: Point2D, h: i32, rng: &mut RNG) {
-    put_forced(editor, c.x, h - 1, c.y, "minecraft:coarse_dirt").await;
-    let top = h + rng.rand_i32_range(5, 8) - 1;
-    for y in h..=top {
-        put_forced(editor, c.x, y, c.y, "minecraft:jungle_log").await;
-    }
-    let leaves = "minecraft:jungle_leaves[persistent=true]";
-    put(editor, c.x, top + 1, c.y, leaves).await;
-    for d in CARDINALS_2D {
-        put(editor, c.x + d.x, top + 1, c.y + d.y, leaves).await;
-        put(editor, c.x + 2 * d.x, top + 1, c.y + 2 * d.y, leaves).await;
-        put(editor, c.x + 3 * d.x, top, c.y + 3 * d.y, leaves).await;
-    }
-
-    for (dx, dz) in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
-        put(editor, c.x + 2 * dx, top, c.y + 2 * dz, leaves).await;
-    }
-}
 
 /// Cheapest 4-connected route over `walk` from any of `from` to `to`, each
 /// cell entered costing `cost(cell)`. `None` when `to` can't be reached.
@@ -1014,75 +995,4 @@ pub(super) fn blotch(c: Point2D, scale: i32, salt: u32) -> f32 {
     a * (1.0 - tz) + b * tz
 }
 
-/// A full-size tree: a four- or five-block trunk under a rounded crown five
-/// across, built block by block so it looks the same offline and live. The
-/// style's `wood` picks the timber (oak unless spruce, birch, dark oak or cherry);
-/// `azalea` grows an oak with a crown of azalea, some of it in flower.
-async fn shade_tree(editor: &Editor, c: Point2D, h: i32, wood: &str, azalea: bool, rng: &mut RNG) {
-    let wood = if azalea {
-        "oak"
-    } else {
-        match wood {
-            "spruce" | "birch" | "dark_oak" | "cherry" => wood,
-            _ => "oak",
-        }
-    };
-    let log = format!("minecraft:{wood}_log");
-    let plain = format!("minecraft:{wood}_leaves[persistent=true]");
-    let trunk = rng.rand_i32_range(4, 6);
-    let top = h + trunk - 1;
-    // Two wide layers (corners off, a ragged outer ring), then a narrow cap.
-    for (y, r) in [(top - 1, 2i32), (top, 2), (top + 1, 1), (top + 2, 1)] {
-        for dx in -r..=r {
-            for dz in -r..=r {
-                let corner = dx.abs() == r && dz.abs() == r;
-                if corner && (r == 2 || y == top + 2) {
-                    continue;
-                }
-                let outer = dx.abs() == r || dz.abs() == r;
-                if outer && r == 2 && y == top && rng.percent(30) {
-                    continue;
-                }
-                if dx == 0 && dz == 0 && y <= top {
-                    continue;
-                }
-                let leaves = if !azalea {
-                    plain.as_str()
-                } else if rng.percent(35) {
-                    "minecraft:flowering_azalea_leaves[persistent=true]"
-                } else {
-                    "minecraft:azalea_leaves[persistent=true]"
-                };
-                put(editor, c.x + dx, y, c.y + dz, leaves).await;
-            }
-        }
-    }
-    for y in h..=top {
-        put_forced(editor, c.x, y, c.y, &log).await;
-    }
-}
 
-/// A small fruit tree: a short trunk and a rounded crown of persistent leaves.
-async fn fruit_tree(editor: &Editor, c: Point2D, h: i32, wood: &str) {
-    let leaves_wood = match wood {
-        "spruce" | "birch" | "jungle" | "acacia" | "dark_oak" | "mangrove" | "cherry" => wood,
-        _ => "oak",
-    };
-    let log = format!("minecraft:{wood}_log");
-    let leaves = format!("minecraft:{leaves_wood}_leaves[persistent=true]");
-    put(editor, c.x, h, c.y, &log).await;
-    put(editor, c.x, h + 1, c.y, &log).await;
-    for dx in -1..=1 {
-        for dz in -1..=1 {
-            if dx == 0 && dz == 0 {
-                continue;
-            }
-            put(editor, c.x + dx, h + 2, c.y + dz, &leaves).await;
-            if dx == 0 || dz == 0 {
-                put(editor, c.x + dx, h + 3, c.y + dz, &leaves).await;
-            }
-        }
-    }
-    put(editor, c.x, h + 2, c.y, &log).await;
-    put(editor, c.x, h + 3, c.y, &leaves).await;
-}
