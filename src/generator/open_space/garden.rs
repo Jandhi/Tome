@@ -8,7 +8,7 @@
 //! plot), with stepping stones and stone lanterns. Any garden may instead be
 //! walled and closed (see `courtyard_wall`). About one garden in four also
 //! gets a rare feature from its culture's list: a well, a scarecrow, a
-//! fountain, a little shrine and so on (`garden_features`), built from the
+//! fountain, a little shrine and so on (`set_pieces`), built from the
 //! house's palette.
 
 use crate::util::{HashMap, HashSet};
@@ -22,7 +22,7 @@ use crate::generator::paths::cheapest_route;
 use crate::generator::terrain::{bamboo_clump, carve_pond, generate_tree, wood_palette, PondSize, Tree};
 
 use super::props::{cardinal_facing, is_path, place_bench, put, put_forced};
-use super::garden_features::{self, Kit};
+use super::set_pieces::{self, Kit};
 use super::garden_style::GardenStyle;
 use super::theme::Theme;
 use serde_derive::Deserialize;
@@ -81,6 +81,8 @@ pub async fn furnish_garden(
     walls: &HashSet<Point2D>,
     rng: &mut RNG,
 ) -> (GardenLayout, Option<String>, bool) {
+    // A scarecrow guards the culture's own crops.
+    let kit = &kit.with_crops(&style.crops);
     let world = editor.world();
     let set: HashSet<Point2D> = cells.iter().copied().collect();
     let height_at = |c: Point2D| world.get_ocean_floor_height_at(c);
@@ -318,7 +320,7 @@ pub async fn furnish_garden(
     let mut special = None;
     if layout != GardenLayout::WorkYard && !style.specials.is_empty() && rng.percent(style.special_chance) {
         let name = rng.choose(&style.specials).clone();
-        let r = garden_features::radius(&name).unwrap_or(1);
+        let r = set_pieces::radius(&name).unwrap_or(1);
         let bed_set: HashSet<Point2D> = bed.iter().copied().collect();
         let mut spots: Vec<Point2D> = bed
             .iter()
@@ -329,7 +331,7 @@ pub async fn furnish_garden(
         if !spots.is_empty() {
             let c = spots[rng.rand_i32_range(0, spots.len() as i32) as usize];
             if let Some(h) = height_at(c) {
-                garden_features::build(editor, &name, c, h, -into, kit, rng).await;
+                set_pieces::build(editor, &name, c, h, -into, kit, rng).await;
                 special = Some(name);
                 // Its patch, and a ring of lawn round it.
                 bed.retain(|b| (b.x - c.x).abs().max((b.y - c.y).abs()) > r + 1);
@@ -895,7 +897,7 @@ async fn japanese_extras(
     let lantern = spots.first().copied();
     if let Some(c) = lantern {
         if let Some(h) = world.get_ocean_floor_height_at(c) {
-            garden_features::build(editor, "stone_lantern", c, h, Point2D::new(0, -1), kit, rng).await;
+            set_pieces::build(editor, "stone_lantern", c, h, Point2D::new(0, -1), kit, rng).await;
         }
     }
     let mut by_fence: Vec<Point2D> = free

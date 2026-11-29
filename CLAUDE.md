@@ -99,7 +99,7 @@ SizeClass controls shape: Cottage (small, 1 floor), House (1-2 floors), Hall (2-
 
 `generate_parcels()` → `get_city_blocks_and_off_limits()` (Voronoi partition of urban area) → per-block building placement. City block inner points become a `Plot` for buildings_v2.
 
-Town density is graded by distance from the town centre (core, middle and outer rings), and every town house gets a plot behind it and a back door onto it; see the module doc of `city_houses/plots.rs`. Every building has its own id (`World::new_building_id`). Each plot is laid out as a garden in its culture's style: see the module doc of `open_space/garden.rs`; the choices live in `data/gardens/<culture>.yaml` (every key in `data/gardens/README.md`), and fences are planned town-wide (`plots::plan_fences`). Rare garden features are built in `open_space/garden_features.rs` from the house's palette; culture files pick them by name.
+Town density is graded by distance from the town centre (core, middle and outer rings), and every town house gets a plot behind it and a back door onto it; see the module doc of `city_houses/plots.rs`. Every building has its own id (`World::new_building_id`). Each plot is laid out as a garden in its culture's style: see the module doc of `open_space/garden.rs`; the choices live in `data/gardens/<culture>.yaml` (every key in `data/gardens/README.md`), and fences are planned town-wide (`plots::plan_fences`). Rare garden features are set pieces (`open_space/set_pieces.rs`: small structures any open space places whole by name, built from a palette where the caller has one, else the open-space theme; plazas and parks build their centrepieces there too); culture files pick a garden's by name.
 
 ## Palette Merging
 

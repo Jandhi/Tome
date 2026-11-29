@@ -2183,7 +2183,7 @@ pub async fn generate_settlement_with(
             let (mut walled_n, mut big_n, mut walled_big) = (0, 0, 0);
             for (i, g) in gardens.iter().enumerate() {
                 let area = area(g);
-                let kit = crate::generator::open_space::GardenKit { palette: &house_palettes[g.house], materials: &data.materials, theme: &theme };
+                let kit = crate::generator::open_space::GardenKit::with_palette(&house_palettes[g.house], &data.materials, &theme);
                 let (_, _, walled) = crate::generator::open_space::furnish_garden(
                     &*editor, i, &g.cells, g.building, g.into, &g.gates, &g.doors, &owners, &fences, &theme, &garden_style, &kit, None, walled_by[i], &walls, &mut garden_rng,
                 ).await;

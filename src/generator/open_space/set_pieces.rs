@@ -1,15 +1,20 @@
-//! Garden features: small set pieces a garden places whole (a well, a
-//! scarecrow, a shrine, a stone lantern). Each is built in code here, but
-//! takes its blocks from the house's palette by material role (`primary_stone`
-//! as a wall, `primary_wood` as a fence, ...), so every feature suits every
-//! culture: a well is stone brick in a medieval district and sandstone in a
-//! desert one. Which features a culture's gardens get is chosen by name in
-//! `data/gardens/<culture>.yaml` (`specials`); [`FEATURES`] lists the names.
+//! Set pieces: small structures any open space places whole (a well, a
+//! fountain, a scarecrow, a shrine, a monument), each by name with [`build`].
+//! Gardens pick theirs by name in `data/gardens/<culture>.yaml` (`specials`);
+//! plazas and parks build their centrepieces here too. [`PIECES`] lists the
+//! names.
 //!
-//! A feature is written facing north, toward its house: `x` runs east, `z`
-//! south, `y` up from the ground (`-1` is the ground's top block, `0` the first
-//! block above it). [`Piece`] turns it so its north faces the house, offsets
-//! and sided block states (`facing`, `axis`, a vine's `north=true`) alike.
+//! A piece takes its blocks from a [`Kit`]: a palette by material role
+//! (`primary_stone` as a wall, `primary_wood` as a fence, ...) where the caller
+//! has one, so a garden's well is stone brick in a medieval district and
+//! sandstone in a desert one, else the open-space [`Theme`]'s blocks.
+//!
+//! A piece is written facing north (toward the house, for a garden): `x` runs
+//! east, `z` south, `y` up from the ground (`-1` is the ground's top block,
+//! `0` the first block above it). [`Piece`] turns it so its north faces the
+//! way asked, offsets and sided block states (`facing`, `axis`, a vine's
+//! `north=true`) alike. The plaza and park pieces are symmetric and built in
+//! world coordinates.
 
 use crate::editor::Editor;
 use crate::generator::materials::{Material, MaterialId, MaterialRole, Palette};
@@ -18,11 +23,12 @@ use crate::minecraft::{string_to_block, BlockForm};
 use crate::noise::RNG;
 use crate::util::HashMap;
 
+use super::props::{put, put_forced};
 use super::theme::Theme;
 
-/// Every feature by name, with the clear square of bed it needs round its
-/// centre (`1` is 3x3, `2` is 5x5).
-pub const FEATURES: [(&str, i32); 9] = [
+/// Every piece by name, with the clear square it needs round its centre (`1`
+/// is 3x3, `2` is 5x5).
+pub const PIECES: [(&str, i32); 15] = [
     ("well", 1),
     ("scarecrow", 1),
     ("arbour", 2),
@@ -32,27 +38,53 @@ pub const FEATURES: [(&str, i32); 9] = [
     ("shrine", 1),
     ("bamboo", 1),
     ("stone_lantern", 0),
+    // Plaza and park centrepieces, as those places have always built them.
+    ("roofed_well", 1),
+    ("spout_fountain", 2),
+    ("lantern_basin", 2),
+    ("spire", 1),
+    ("small_spire", 0),
+    ("lantern_monument", 0),
 ];
 
-/// The clear radius `name` needs, or `None` if there is no such feature.
+/// The clear radius `name` needs, or `None` if there is no such piece.
 pub fn radius(name: &str) -> Option<i32> {
-    FEATURES.iter().find(|(n, _)| *n == name).map(|(_, r)| *r)
+    PIECES.iter().find(|(n, _)| *n == name).map(|(_, r)| *r)
 }
 
-/// What a feature builds with: the house's palette (and the materials it
-/// names) and the town's open-space theme.
+/// What a piece builds with: a palette (and the materials it names) where
+/// the caller has one, the town's open-space theme, and the crops a
+/// scarecrow's patch grows.
+#[derive(Clone, Copy)]
 pub struct Kit<'a> {
-    pub palette: &'a Palette,
-    pub materials: &'a HashMap<MaterialId, Material>,
+    palette: Option<(&'a Palette, &'a HashMap<MaterialId, Material>)>,
     pub theme: &'a Theme,
+    crops: &'a [String],
 }
 
-impl Kit<'_> {
+impl<'a> Kit<'a> {
+    /// Build from a house's palette, falling back to `theme`.
+    pub fn with_palette(palette: &'a Palette, materials: &'a HashMap<MaterialId, Material>, theme: &'a Theme) -> Self {
+        Kit { palette: Some((palette, materials)), theme, crops: &[] }
+    }
+
+    /// Build from the open-space theme alone (plazas, parks, nooks).
+    pub fn from_theme(theme: &'a Theme) -> Self {
+        Kit { palette: None, theme, crops: &[] }
+    }
+
+    /// The crops a scarecrow's patch grows (block strings); none: wheat.
+    pub fn with_crops(self, crops: &'a [String]) -> Self {
+        Kit { crops, ..self }
+    }
+
     /// The palette's block for the first of `choices` it has, else `fallback`.
     fn block(&self, choices: &[(MaterialRole, BlockForm)], fallback: &str, rng: &mut RNG) -> String {
-        for (role, form) in choices {
-            if let Some(id) = self.palette.get_block(*role, form, self.materials, rng) {
-                return id.as_str().to_string();
+        if let Some((palette, materials)) = self.palette {
+            for (role, form) in choices {
+                if let Some(id) = palette.get_block(*role, form, materials, rng) {
+                    return id.as_str().to_string();
+                }
             }
         }
         fallback.to_string()
@@ -72,11 +104,10 @@ impl Kit<'_> {
     }
 }
 
-/// Build feature `name` centred on `c` (ground height `h`, the first air above
-/// it), turned so its north faces `toward_house`. Returns false for an
-/// unknown name.
-pub async fn build(editor: &Editor, name: &str, c: Point2D, h: i32, toward_house: Point2D, kit: &Kit<'_>, rng: &mut RNG) -> bool {
-    let p = Piece { editor, c, h, turns: turns_from_north(toward_house) };
+/// Build piece `name` centred on `c` (ground height `h`, the first air above
+/// it), turned so its north faces `facing`. Returns false for an unknown name.
+pub async fn build(editor: &Editor, name: &str, c: Point2D, h: i32, facing: Point2D, kit: &Kit<'_>, rng: &mut RNG) -> bool {
+    let p = Piece { editor, c, h, turns: turns_from_north(facing) };
     use BlockForm as F;
     match name {
         "well" => {
@@ -107,12 +138,20 @@ pub async fn build(editor: &Editor, name: &str, c: Point2D, h: i32, toward_house
             p.put(0, 0, 2, "minecraft:chain").await;
         }
         "scarecrow" => {
-            // A scarecrow looking at the house, in a little patch of wheat.
+            // A scarecrow looking at the house, in a little patch of one of
+            // the kit's crops (a gourd needs stems, so not those), else wheat.
             let post = kit.wood(F::Fence, "minecraft:oak_fence", rng);
+            let crops: Vec<&str> =
+                kit.crops.iter().map(|c| c.as_str()).filter(|c| !matches!(*c, "minecraft:pumpkin" | "minecraft:melon")).collect();
+            // Picked by position, so the scarecrow takes no extra draw.
+            let crop = match crops.len() {
+                0 => "minecraft:wheat[age=7]",
+                n => crops[((crate::noise::hash01(c.x, c.y, 0x5c) * n as f32) as usize).min(n - 1)],
+            };
             for (x, z) in RING {
                 if rng.percent(70) {
                     p.force(x, z, -1, "minecraft:farmland[moisture=7]").await;
-                    p.put(x, z, 0, "minecraft:wheat[age=7]").await;
+                    p.put(x, z, 0, crop).await;
                 }
             }
             p.put(0, 0, 0, &post).await;
@@ -232,8 +271,16 @@ pub async fn build(editor: &Editor, name: &str, c: Point2D, h: i32, toward_house
             p.put(0, 0, 0, &post).await;
             p.put(0, 0, 1, "minecraft:lantern").await;
         }
+        // Plaza and park centrepieces: symmetric, built in world coordinates
+        // from the theme.
+        "roofed_well" => roofed_well(editor, c, h, kit.theme).await,
+        "spout_fountain" => spout_fountain(editor, c, h, kit.theme).await,
+        "lantern_basin" => lantern_basin(editor, c, h, 2, kit.theme).await,
+        "spire" => spire(editor, c, h, true, kit.theme).await,
+        "small_spire" => spire(editor, c, h, false, kit.theme).await,
+        "lantern_monument" => lantern_monument(editor, c, h, kit.theme).await,
         _ => {
-            log::warn!("unknown garden feature {name}");
+            log::warn!("unknown set piece {name}");
             return false;
         }
     }
@@ -241,6 +288,141 @@ pub async fn build(editor: &Editor, name: &str, c: Point2D, h: i32, toward_house
 }
 
 /// The eight cells round the centre.
+/// 3×3 covered well centred at `c`; `h` is the first air cell above the paving.
+/// The centre is a real water shaft dug into the ground, with a chain dropping
+/// down the middle of it from the roof.
+async fn roofed_well(editor: &Editor, c: Point2D, h: i32, theme: &Theme) {
+    let fence = format!("minecraft:{}_fence", theme.wood);
+    // The `chain` block was renamed to `iron_chain` when copper chains arrived in
+    // 1.21.9+; the old id silently fails to place, so use the current one.
+    let chain = "minecraft:iron_chain";
+    /// How deep the water shaft is dug below the paving.
+    const SHAFT_DEPTH: i32 = 5;
+    let pave = h - 1; // the plaza paving surface y
+
+    // Rim wall around the 8 edge cells (the centre stays open as the shaft).
+    for dx in -1..=1 {
+        for dz in -1..=1 {
+            if dx == 0 && dz == 0 {
+                continue;
+            }
+            put(editor, c.x + dx, h, c.y + dz, theme.wall).await;
+        }
+    }
+
+    // Dig the centre hole and fill it with water, from the paving down. The
+    // surrounding paving + ground walls keep it from draining.
+    for y in (pave - SHAFT_DEPTH)..=pave {
+        put_forced(editor, c.x, y, c.y, "minecraft:water").await;
+    }
+
+    // A chain drops down the middle: hung in air under the roof, then waterlogged
+    // as it descends into the water so the shaft still reads as water around it.
+    for y in h..=h + 2 {
+        put_forced(editor, c.x, y, c.y, chain).await;
+    }
+    for y in (pave - SHAFT_DEPTH + 1)..=pave {
+        put_forced(editor, c.x, y, c.y, &format!("{chain}[waterlogged=true]")).await;
+    }
+
+    // Corner posts up to the roof.
+    for &(dx, dz) in &[(-1, -1), (1, -1), (-1, 1), (1, 1)] {
+        put(editor, c.x + dx, h + 1, c.y + dz, &fence).await;
+        put(editor, c.x + dx, h + 2, c.y + dz, &fence).await;
+    }
+    // 3×3 bottom-slab roof.
+    let roof = format!("{}[type=bottom]", theme.slab);
+    for dx in -1..=1 {
+        for dz in -1..=1 {
+            put(editor, c.x + dx, h + 3, c.y + dz, &roof).await;
+        }
+    }
+}
+
+/// 5×5 walled basin with a central spouting pillar, centred at `c`.
+async fn spout_fountain(editor: &Editor, c: Point2D, h: i32, theme: &Theme) {
+    for dx in -2..=2 {
+        for dz in -2..=2 {
+            let (x, z) = (c.x + dx, c.y + dz);
+            let cheb = dx.abs().max(dz.abs());
+            match cheb {
+                2 => put(editor, x, h, z, theme.wall).await, // basin wall
+                1 => put(editor, x, h, z, "minecraft:water").await, // water ring
+                _ => {
+                    // Central pillar with a water spout on top.
+                    put(editor, x, h, z, theme.stone_accent).await;
+                    put(editor, x, h + 1, z, theme.stone).await;
+                    put(editor, x, h + 2, z, "minecraft:water").await;
+                }
+            }
+        }
+    }
+}
+
+/// Stepped plinth + pillar + lantern. `wide` builds a 3×3 base, else a 1×1.
+/// A tall spire: a stepped stone plinth, a slim worked-stone shaft, and a
+/// slender finial of wall blocks tapering to a point. Walls render as a thin
+/// central post, so the cap reads as a spike rather than a flat pillar — and
+/// there's no light on top. `wide` squares get a broader 3×3 base, a socle
+/// course, and a taller shaft than cramped ones.
+async fn spire(editor: &Editor, c: Point2D, h: i32, wide: bool, theme: &Theme) {
+    // Stepped plinth: a broad base, and (when there's room) a 1×1 accent socle
+    // the shaft rises from.
+    if wide {
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                put(editor, c.x + dx, h, c.y + dz, theme.stone).await;
+            }
+        }
+        put(editor, c.x, h + 1, c.y, theme.stone_accent).await;
+    } else {
+        put(editor, c.x, h, c.y, theme.stone).await;
+    }
+
+    // Slim shaft of worked stone, tall enough to be seen across the square.
+    let shaft_base = if wide { h + 2 } else { h + 1 };
+    let shaft_height = if wide { 3 } else { 2 };
+    let shaft_top = shaft_base + shaft_height - 1;
+    for y in shaft_base..=shaft_top {
+        put(editor, c.x, y, c.y, theme.stone).await;
+    }
+
+    // Spire: an accent capital, then the shaft narrows into a slender needle of
+    // wall blocks tapering to a point (a thin post, not a full column).
+    put(editor, c.x, shaft_top + 1, c.y, theme.stone_accent).await;
+    let spire_height = 2;
+    for i in 1..=spire_height {
+        put(editor, c.x, shaft_top + 1 + i, c.y, theme.wall).await;
+    }
+}
+
+/// A walled fountain pool of half-width `r` with a central lantern pillar. Every
+/// water cell is ringed by the wall or the pillar, so the pool can't spill.
+async fn lantern_basin(editor: &Editor, c: Point2D, h: i32, r: i32, theme: &Theme) {
+    for dx in -r..=r {
+        for dz in -r..=r {
+            let (x, z) = (c.x + dx, c.y + dz);
+            let cheb = dx.abs().max(dz.abs());
+            if cheb == r {
+                put(editor, x, h, z, theme.wall).await;
+            } else if dx == 0 && dz == 0 {
+                put(editor, x, h, z, theme.stone).await;
+                put(editor, x, h + 1, z, "minecraft:lantern").await;
+            } else {
+                put_forced(editor, x, h, z, "minecraft:water").await;
+            }
+        }
+    }
+}
+
+/// A small stone monument: plinth, pillar, and a lantern on top.
+async fn lantern_monument(editor: &Editor, c: Point2D, h: i32, theme: &Theme) {
+    put(editor, c.x, h, c.y, theme.stone).await;
+    put(editor, c.x, h + 1, c.y, theme.stone_accent).await;
+    put(editor, c.x, h + 2, c.y, theme.wall).await;
+    put(editor, c.x, h + 3, c.y, "minecraft:lantern").await;
+}
+
 const RING: [(i32, i32); 8] = [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)];
 
 /// A feature being built: its centre, ground height and turn.
@@ -266,7 +448,7 @@ impl Piece<'_> {
     async fn place(&self, x: i32, z: i32, y: i32, id: &str, force: bool) {
         let q = self.c + rotate(Point2D::new(x, z), self.turns);
         let Some(block) = string_to_block(&rotate_states(id, self.turns)) else {
-            log::warn!("garden feature: bad block {id}");
+            log::warn!("set piece: bad block {id}");
             return;
         };
         let at = Point3D::new(q.x, self.h + y, q.y);

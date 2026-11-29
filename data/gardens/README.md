@@ -29,12 +29,12 @@ Check a change with `cargo run --profile fast -- --gardens --culture <c>` before
 
 ## Features
 
-Features (`specials`) are built in code (`src/generator/open_space/garden_features.rs`), each from the house's own palette by material role: stone parts from `primary_stone` / `secondary_stone`, wooden ones from `primary_wood`, a shrine's roof from `primary_roof`. So any culture can list any feature and get it in its own materials: a fountain is sandstone in a desert district and stone brick in a medieval one.
+Features (`specials`) are set pieces: small structures any open space can place whole, built in code in `src/generator/open_space/set_pieces.rs` (plazas and parks build their centrepieces there too). In a garden each is built from the house's own palette by material role: stone parts from `primary_stone` / `secondary_stone`, wooden ones from `primary_wood`, a shrine's roof from `primary_roof`. So any culture can list any feature and get it in its own materials: a fountain is sandstone in a desert district and stone brick in a medieval one.
 
 | Name | What it is | Built from |
 |---|---|---|
 | `well` | Stone ring round a water hole, two posts, a little gable roof | `secondary_stone` (wall, block), `primary_wood` (fence, planks, stairs) |
-| `scarecrow` | Scarecrow in a patch of wheat, looking at the house | `primary_wood` (fence) |
+| `scarecrow` | Scarecrow in a patch of the culture's `crops` (no gourds; wheat if there are none), looking at the house | `primary_wood` (fence) |
 | `arbour` | Two-seat bench under a flowering arch, roses behind (needs 5x5) | `primary_wood` (stairs, fence) |
 | `fountain` | Sunken basin with a lantern post (needs 5x5) | `primary_stone` (block, chiseled, wall) |
 | `pergola` | Four posts under a slatted roof with vines, a pot in the shade | `primary_wood` (fence, slab), `primary_stone` (floor) |
@@ -42,5 +42,13 @@ Features (`specials`) are built in code (`src/generator/open_space/garden_featur
 | `shrine` | Small shrine on a plinth facing the house, a candle in front | `primary_stone`, `wood_pillar`, `primary_roof` (stairs) |
 | `bamboo` | Three to five bamboo stalks | — |
 | `stone_lantern` | A lantern on a stone post (the Japanese layouts set one) | `primary_stone` (wall) |
+| `roofed_well` | A plaza's well: wall rim over a deep water shaft, a chain, four posts under a slab roof | the theme (wall, slab, wood) |
+| `spout_fountain` | A plaza's fountain: walled 5x5 basin, a spouting pillar in the middle (needs 5x5) | the theme (wall, stone, accent) |
+| `lantern_basin` | A park's fountain: walled 5x5 basin with a lantern on a stone in the middle (needs 5x5) | the theme (wall, stone) |
+| `spire` | A plaza's monument: stepped 3x3 plinth, a shaft and a needle of wall | the theme (stone, accent, wall) |
+| `small_spire` | The same on a single-block plinth, shorter | the theme (stone, accent, wall) |
+| `lantern_monument` | A park's monument: plinth, pillar, a lantern on top | the theme (stone, accent, wall) |
+
+The last six are the plaza and park centrepieces as they have always been built: from the open-space theme's blocks rather than a house palette, the same whichever way they face.
 
 Try every culture's features at once with `cargo run --profile fast -- --gardens --culture all --all-features`.

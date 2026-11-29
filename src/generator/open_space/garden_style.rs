@@ -65,7 +65,7 @@ pub struct GardenStyle {
     /// their wood (`oak`, `spruce`, `birch`, `dark_oak`, `cherry`), and the
     /// block laid under the trunk (if any).
     pub trees: TreeStyle,
-    /// Rare features (names from `garden_features::FEATURES`), picked
+    /// Rare features (names from `set_pieces::PIECES`), picked
     /// evenly, and how often a garden gets one (percent).
     #[serde(default)]
     pub specials: Vec<String>,
@@ -237,8 +237,8 @@ impl GardenStyle {
     /// Fail if a rare feature names no feature.
     pub fn check(&self) -> anyhow::Result<()> {
         for name in &self.specials {
-            if super::garden_features::radius(name).is_none() {
-                let known: Vec<&str> = super::garden_features::FEATURES.iter().map(|(n, _)| *n).collect();
+            if super::set_pieces::radius(name).is_none() {
+                let known: Vec<&str> = super::set_pieces::PIECES.iter().map(|(n, _)| *n).collect();
                 anyhow::bail!("garden style names an unknown feature {name:?}; known: {}", known.join(", "));
             }
         }

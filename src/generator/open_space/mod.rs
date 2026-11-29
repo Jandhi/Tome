@@ -25,7 +25,7 @@ mod nook;
 mod plaza;
 mod yard;
 mod garden;
-mod garden_features;
+pub mod set_pieces;
 mod garden_style;
 mod park;
 #[cfg(test)]
@@ -35,7 +35,7 @@ pub use plaza::{furnish_plaza, PlazaType};
 pub use theme::Theme;
 pub use yard::furnish_yard;
 pub use garden::{furnish_garden, roll_walled, GardenLayout};
-pub use garden_features::Kit as GardenKit;
+pub use set_pieces::Kit as GardenKit;
 pub use garden_style::GardenStyle;
 pub use park::{furnish_park, ParkType};
 
