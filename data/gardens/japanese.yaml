@@ -7,7 +7,7 @@ layouts:
   - { layout: zen, weight: 30 }
   - { layout: pond, weight: 25 }
   - { layout: moss, weight: 25 }
-  - { layout: kitchen, weight: 20 }
+  - { layout: vegetable, weight: 20 }
 
 walled: { big_house_area: 90, big: 60, other: 10 }
 
@@ -46,10 +46,10 @@ tufts:
   - { below: 0.10, block: "minecraft:fern" }
 
 crops:
-  - "minecraft:wheat[age=7]"
   - "minecraft:carrots[age=7]"
   - "minecraft:potatoes[age=7]"
   - "minecraft:beetroots[age=3]"
+  - "minecraft:pumpkin"
 
 flowers:
   - "minecraft:poppy"

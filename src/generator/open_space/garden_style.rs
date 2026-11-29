@@ -43,7 +43,8 @@ pub struct GardenStyle {
     /// the noise is under. `$flower` picks from `flowers` by position.
     #[serde(default)]
     pub tufts: Vec<Tuft>,
-    /// Kitchen garden crops.
+    /// Vegetable garden crops, one to a bed: block strings, `minecraft:pumpkin`
+    /// or `minecraft:melon` for a gourd bed (stems and fruit).
     #[serde(default)]
     pub crops: Vec<String>,
     /// Flower bed and orchard flowers.
