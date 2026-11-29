@@ -12,7 +12,7 @@ use crate::generator::buildings_v2::Culture;
 use crate::geometry::Point2D;
 
 use super::garden::GardenLayout;
-use super::garden_features::Kit;
+use super::set_pieces::Kit;
 use crate::generator::materials::MaterialRole;
 use crate::minecraft::BlockForm;
 use crate::noise::{hash01, value_noise, RNG};
@@ -70,14 +70,14 @@ pub struct GardenStyle {
     /// their wood (`oak`, `spruce`, `birch`, `dark_oak`, `cherry`), and the
     /// block laid under the trunk (if any).
     pub trees: TreeStyle,
-    /// Rare features (names from `garden_features::FEATURES`), picked
+    /// Rare features (names from `set_pieces::PIECES`), picked
     /// evenly, and how often a garden gets one (percent).
     #[serde(default)]
     pub specials: Vec<String>,
     #[serde(default)]
     pub special_chance: i32,
     /// The pieces each layout sets (`zen: [stone_lantern, azalea_shrubs]`),
-    /// in order: feature names (`garden_features::FEATURES`) or the groups in
+    /// in order: feature names (`set_pieces::PIECES`) or the groups in
     /// [`PIECE_GROUPS`]. A layout left out sets its usual pieces
     /// ([`default_pieces`]).
     #[serde(default)]
@@ -164,8 +164,8 @@ impl BlockRef {
             BlockRef::Id(id) => id.clone(),
             BlockRef::Role { role, form, fallback } => {
                 let form = form.clone().unwrap_or(BlockForm::Block);
-                if let Some(id) = kit.palette.get_block(*role, &form, kit.materials, rng) {
-                    return id.as_str().to_string();
+                if let Some(id) = kit.palette_block(*role, &form, rng) {
+                    return id;
                 }
                 if let Some(f) = fallback {
                     return f.clone();
@@ -305,15 +305,15 @@ impl GardenStyle {
 
     /// Fail if a rare feature names no feature.
     pub fn check(&self) -> anyhow::Result<()> {
-        let features: Vec<&str> = super::garden_features::FEATURES.iter().map(|(n, _)| *n).collect();
+        let features: Vec<&str> = super::set_pieces::PIECES.iter().map(|(n, _)| *n).collect();
         for name in &self.specials {
-            if super::garden_features::radius(name).is_none() {
+            if super::set_pieces::radius(name).is_none() {
                 anyhow::bail!("garden style names an unknown feature {name:?}; known: {}", features.join(", "));
             }
         }
         for (layout, names) in &self.pieces {
             for name in names {
-                if super::garden_features::radius(name).is_none() && !PIECE_GROUPS.contains(&name.as_str()) {
+                if super::set_pieces::radius(name).is_none() && !PIECE_GROUPS.contains(&name.as_str()) {
                     anyhow::bail!(
                         "garden style: {layout:?} lists an unknown piece {name:?}; features: {}; groups: {}",
                         features.join(", "),

@@ -218,7 +218,7 @@ pub async fn run_garden_showcase(
         let layouts = style.layout_list();
         let layout = layouts[per_street[street] % layouts.len()];
         per_street[street] += 1;
-        let kit = GardenKit { palette: &house_palettes[g.house], materials: &data.materials, theme: &theme };
+        let kit = GardenKit::with_palette(&house_palettes[g.house], &data.materials, &theme);
         let (built, special, walled) = furnish_garden(
             &editor, i, &g.cells, g.building, g.into, &g.gates, &g.doors, &owners, &fences, &theme, &style, &kit, Some(layout), walled_by[i], &walls, &mut garden_rng,
         )

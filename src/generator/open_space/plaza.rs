@@ -22,6 +22,7 @@ use super::props::{
     cardinal_facing, chebyshev, edge_depth, flatten_blend, inward_dir, is_building, is_path,
     place_bench, place_lantern_post, place_planter, place_tree, put, put_forced,
 };
+use super::set_pieces::{self, Kit};
 use super::theme::Theme;
 use super::Region;
 
@@ -249,9 +250,11 @@ async fn furnish_plaza_inner(
     };
     let centre_h = surf[&centre] + 1; // first air above the (flat) centre paving
     match plaza_type {
-        PlazaType::Well => build_well(editor, centre, centre_h, theme).await,
-        PlazaType::Fountain => build_fountain(editor, centre, centre_h, theme).await,
-        PlazaType::Monument => build_monument(editor, centre, centre_h, radius >= 1, theme).await,
+        PlazaType::Well => centrepiece(editor, "roofed_well", centre, centre_h, theme).await,
+        PlazaType::Fountain => centrepiece(editor, "spout_fountain", centre, centre_h, theme).await,
+        PlazaType::Monument => {
+            centrepiece(editor, if radius >= 1 { "spire" } else { "small_spire" }, centre, centre_h, theme).await
+        }
         PlazaType::Stage => {
             // Orient the stage toward the largest open stretch of the square, so
             // the troupe plays to as much of the plaza as possible. `front` is the
@@ -515,6 +518,13 @@ async fn furnish_plaza_inner(
 
 /// Unit cardinal step from `from` toward `to`, biased to the longer axis so a
 /// stall faces squarely down the plaza rather than diagonally.
+/// Build set piece `name` at `c` from the theme alone. These pieces draw
+/// nothing from `rng`, so a throwaway one keeps the town stream untouched.
+async fn centrepiece(editor: &Editor, name: &str, c: Point2D, h: i32, theme: &Theme) {
+    let mut rng = RNG::new(0);
+    set_pieces::build(editor, name, c, h, Point2D::new(0, -1), &Kit::from_theme(theme), &mut rng).await;
+}
+
 fn step_toward(from: Point2D, to: Point2D) -> Point2D {
     let (dx, dz) = (to.x - from.x, to.y - from.y);
     if dx.abs() >= dz.abs() {
@@ -742,110 +752,5 @@ async fn build_stage(editor: &Editor, c: Point2D, h: i32, front: Point2D, theme:
     put(editor, lower.x, h, lower.y, &step).await;
 }
 
-/// 3×3 covered well centred at `c`; `h` is the first air cell above the paving.
-/// The centre is a real water shaft dug into the ground, with a chain dropping
-/// down the middle of it from the roof.
-async fn build_well(editor: &Editor, c: Point2D, h: i32, theme: &Theme) {
-    let fence = format!("minecraft:{}_fence", theme.wood);
-    // The `chain` block was renamed to `iron_chain` when copper chains arrived in
-    // 1.21.9+; the old id silently fails to place, so use the current one.
-    let chain = "minecraft:iron_chain";
-    /// How deep the water shaft is dug below the paving.
-    const SHAFT_DEPTH: i32 = 5;
-    let pave = h - 1; // the plaza paving surface y
 
-    // Rim wall around the 8 edge cells (the centre stays open as the shaft).
-    for dx in -1..=1 {
-        for dz in -1..=1 {
-            if dx == 0 && dz == 0 {
-                continue;
-            }
-            put(editor, c.x + dx, h, c.y + dz, theme.wall).await;
-        }
-    }
 
-    // Dig the centre hole and fill it with water, from the paving down. The
-    // surrounding paving + ground walls keep it from draining.
-    for y in (pave - SHAFT_DEPTH)..=pave {
-        put_forced(editor, c.x, y, c.y, "minecraft:water").await;
-    }
-
-    // A chain drops down the middle: hung in air under the roof, then waterlogged
-    // as it descends into the water so the shaft still reads as water around it.
-    for y in h..=h + 2 {
-        put_forced(editor, c.x, y, c.y, chain).await;
-    }
-    for y in (pave - SHAFT_DEPTH + 1)..=pave {
-        put_forced(editor, c.x, y, c.y, &format!("{chain}[waterlogged=true]")).await;
-    }
-
-    // Corner posts up to the roof.
-    for &(dx, dz) in &[(-1, -1), (1, -1), (-1, 1), (1, 1)] {
-        put(editor, c.x + dx, h + 1, c.y + dz, &fence).await;
-        put(editor, c.x + dx, h + 2, c.y + dz, &fence).await;
-    }
-    // 3×3 bottom-slab roof.
-    let roof = format!("{}[type=bottom]", theme.slab);
-    for dx in -1..=1 {
-        for dz in -1..=1 {
-            put(editor, c.x + dx, h + 3, c.y + dz, &roof).await;
-        }
-    }
-}
-
-/// 5×5 walled basin with a central spouting pillar, centred at `c`.
-async fn build_fountain(editor: &Editor, c: Point2D, h: i32, theme: &Theme) {
-    for dx in -2..=2 {
-        for dz in -2..=2 {
-            let (x, z) = (c.x + dx, c.y + dz);
-            let cheb = dx.abs().max(dz.abs());
-            match cheb {
-                2 => put(editor, x, h, z, theme.wall).await, // basin wall
-                1 => put(editor, x, h, z, "minecraft:water").await, // water ring
-                _ => {
-                    // Central pillar with a water spout on top.
-                    put(editor, x, h, z, theme.stone_accent).await;
-                    put(editor, x, h + 1, z, theme.stone).await;
-                    put(editor, x, h + 2, z, "minecraft:water").await;
-                }
-            }
-        }
-    }
-}
-
-/// Stepped plinth + pillar + lantern. `wide` builds a 3×3 base, else a 1×1.
-/// A tall spire: a stepped stone plinth, a slim worked-stone shaft, and a
-/// slender finial of wall blocks tapering to a point. Walls render as a thin
-/// central post, so the cap reads as a spike rather than a flat pillar — and
-/// there's no light on top. `wide` squares get a broader 3×3 base, a socle
-/// course, and a taller shaft than cramped ones.
-async fn build_monument(editor: &Editor, c: Point2D, h: i32, wide: bool, theme: &Theme) {
-    // Stepped plinth: a broad base, and (when there's room) a 1×1 accent socle
-    // the shaft rises from.
-    if wide {
-        for dx in -1..=1 {
-            for dz in -1..=1 {
-                put(editor, c.x + dx, h, c.y + dz, theme.stone).await;
-            }
-        }
-        put(editor, c.x, h + 1, c.y, theme.stone_accent).await;
-    } else {
-        put(editor, c.x, h, c.y, theme.stone).await;
-    }
-
-    // Slim shaft of worked stone, tall enough to be seen across the square.
-    let shaft_base = if wide { h + 2 } else { h + 1 };
-    let shaft_height = if wide { 3 } else { 2 };
-    let shaft_top = shaft_base + shaft_height - 1;
-    for y in shaft_base..=shaft_top {
-        put(editor, c.x, y, c.y, theme.stone).await;
-    }
-
-    // Spire: an accent capital, then the shaft narrows into a slender needle of
-    // wall blocks tapering to a point (a thin post, not a full column).
-    put(editor, c.x, shaft_top + 1, c.y, theme.stone_accent).await;
-    let spire_height = 2;
-    for i in 1..=spire_height {
-        put(editor, c.x, shaft_top + 1 + i, c.y, theme.wall).await;
-    }
-}
