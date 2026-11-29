@@ -55,6 +55,13 @@ pub struct GardenStyle {
     /// Flower bed and orchard flowers.
     #[serde(default)]
     pub flowers: Vec<String>,
+    /// Two-block flowers for the back of a flower border (ids without a
+    /// `half` state); none: the back row takes `flowers` too.
+    #[serde(default)]
+    pub tall_flowers: Vec<String>,
+    /// Soil under a flower border, mixed per cell; none: the beds stay grass.
+    #[serde(default)]
+    pub flower_soil: Vec<String>,
     /// A courtyard's pots.
     #[serde(default)]
     pub pots: Vec<String>,

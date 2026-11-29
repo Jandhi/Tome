@@ -452,20 +452,39 @@ pub async fn furnish_garden(
             }
         }
         GardenLayout::Flowers => {
-            // Beds two wide, one flower to a bed, grass paths between, as the
-            // vegetable garden lays its beds.
-            let mut kinds: Vec<&str> = style.flowers.iter().map(|f| f.as_str()).collect();
-            rng.shuffle(&mut kinds);
+            // A cottage border: beds along the fence on bare soil, lawn in
+            // the middle. Tall flowers and the odd bush against the fence,
+            // low ones in front, each kind in drifts of a few cells.
+            let by_fence = |c: Point2D, r: i32| {
+                (-r..=r).any(|dx| (-r..=r).any(|dz| fence_set.contains(&(c + Point2D::new(dx, dz)))))
+            };
+            // Two deep where the garden leaves lawn behind that, else one.
+            let deep = bed.len() > 40;
+            let kinds: Vec<&str> = style.flowers.iter().map(|f| f.as_str()).collect();
+            let tall: Vec<&str> = style.tall_flowers.iter().map(|f| f.as_str()).collect();
+            let drift = |c: Point2D, salt2: u32, n: usize| ((value_noise(c, 3, salt ^ salt2) * n as f32) as usize).min(n - 1);
             for &c in &bed {
-                occupied.insert(c);
-                let Some(h) = height_at(c) else { continue; };
-                let k = col(c).rem_euclid(3);
-                if k == 2 {
+                let back = by_fence(c, 1);
+                if !back && !(deep && by_fence(c, 2)) {
                     continue;
                 }
-                let kind = kinds[(col(c).div_euclid(3).rem_euclid(kinds.len() as i32)) as usize];
-                if rng.percent(85) {
-                    put(editor, c.x, h, c.y, kind).await;
+                occupied.insert(c);
+                let Some(h) = height_at(c) else { continue; };
+                if !style.flower_soil.is_empty() {
+                    let soil = &style.flower_soil[(hash01(c.x, c.y, salt ^ 0x31) * style.flower_soil.len() as f32) as usize];
+                    put_forced(editor, c.x, h - 1, c.y, soil).await;
+                }
+                let r = hash01(c.x, c.y, salt ^ 0x33);
+                if back && !tall.is_empty() && r < 0.55 {
+                    let kind = tall[drift(c, 0x35, tall.len())];
+                    put(editor, c.x, h, c.y, &format!("{kind}[half=lower]")).await;
+                    put(editor, c.x, h + 1, c.y, &format!("{kind}[half=upper]")).await;
+                } else if back && r < 0.65 {
+                    put(editor, c.x, h, c.y, "minecraft:azalea_leaves[persistent=true]").await;
+                } else if r < 0.9 && !kinds.is_empty() {
+                    put(editor, c.x, h, c.y, kinds[drift(c, 0x37, kinds.len())]).await;
+                } else if r < 0.95 {
+                    put(editor, c.x, h, c.y, "minecraft:fern").await;
                 }
             }
         }
