@@ -1,4 +1,5 @@
 mod a_star;
+mod grid_route;
 mod test;
 mod routing;
 mod path;
@@ -15,6 +16,7 @@ mod torii;
 pub mod network;
 
 pub use a_star::a_star;
+pub use grid_route::cheapest_route;
 pub use building::{build_path, build_paths_merged};
 pub use connect::connect_doors_to_roads;
 pub use lights::place_street_lights;

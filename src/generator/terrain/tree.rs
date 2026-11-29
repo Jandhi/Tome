@@ -1,4 +1,3 @@
-use log::info;
 use serde_derive::{Deserialize, Serialize};
 use crate::util::HashMap;
 
@@ -62,6 +61,48 @@ pub enum Tree {
     LargeCherry,
     #[serde(rename = "cactus")]
     Cactus,
+    /// A garden shade tree: a four- or five-block trunk under a rounded crown
+    /// five across.
+    #[serde(rename = "shade")]
+    Shade,
+    /// [`Tree::Shade`]'s shape crowned in azalea leaves, some in flower (the
+    /// palette's leaves are ignored).
+    #[serde(rename = "azalea_shade")]
+    AzaleaShade,
+    /// A small fruit tree: a two-block trunk under a round crown.
+    #[serde(rename = "fruit")]
+    Fruit,
+    /// A date palm: a tall bare trunk under a star of drooping fronds.
+    #[serde(rename = "palm")]
+    Palm,
+}
+
+impl Tree {
+    /// Whether [`generate_tree`] builds this species itself. Jungle, baobab and
+    /// cherry are only grown by the server (`generate_tree_feature`), so
+    /// `generate_tree` places nothing for them.
+    pub fn is_hand_built(self) -> bool {
+        !matches!(
+            self,
+            Tree::MegaJungle | Tree::LargeJungle | Tree::MediumJungle | Tree::SmallJungle
+                | Tree::MegaBaobab | Tree::LargeBaobab | Tree::MediumBaobab | Tree::SmallBaobab
+                | Tree::SmallCherry | Tree::MediumCherry | Tree::LargeCherry
+        )
+    }
+}
+
+/// A one-wood tree palette for [`generate_tree`]: `<wood>_log` and persistent
+/// `<wood>_leaves`, oak leaves for a wood that has none of its own.
+pub fn wood_palette(wood: &str) -> HashMap<String, HashMap<String, f32>> {
+    let leaves = match wood {
+        "spruce" | "birch" | "jungle" | "acacia" | "dark_oak" | "mangrove" | "cherry" | "pale_oak" => wood,
+        _ => "oak",
+    };
+    let one = |id: String| HashMap::from_iter([(id, 1.0)]);
+    HashMap::from_iter([
+        ("wood".to_string(), one(format!("minecraft:{wood}_log"))),
+        ("leaves".to_string(), one(format!("minecraft:{leaves}_leaves[persistent=true]"))),
+    ])
 }
 
 pub async fn generate_tree(
@@ -77,7 +118,7 @@ pub async fn generate_tree(
     let leaves = new_rng.choose_weighted(palette.get("leaves").expect("Leaves palette not found"));
     let wood_block = string_to_block(wood.as_str()).expect("Failed to convert wood to block");
     let leaf_block = string_to_block(leaves.as_str()).expect("Failed to convert leaves to block");
-    info!("Leaf block: {:?}, Wood: {:?}", leaf_block, wood_block);
+    log::trace!("Leaf block: {:?}, Wood: {:?}", leaf_block, wood_block);
 
     match tree {
         Tree::MegaBirch => {
@@ -184,6 +225,89 @@ pub async fn generate_tree(
             // Cactus ignores the wood/leaf palette — it's a short column on sand.
             generate_cactus(editor, point, rng).await
         }
+        Tree::Shade => generate_shade(editor, point, &wood_block, Some(&leaf_block), rng).await,
+        Tree::AzaleaShade => generate_shade(editor, point, &wood_block, None, rng).await,
+        Tree::Fruit => generate_fruit(editor, point, &wood_block, &leaf_block).await,
+        Tree::Palm => generate_palm(editor, point, &wood_block, &leaf_block, rng).await,
+    }
+}
+
+/// [`Tree::Shade`], or with `leaf` `None` [`Tree::AzaleaShade`]: two wide
+/// layers (corners off, a ragged outer ring), then a narrow cap, on a four- or
+/// five-block trunk.
+async fn generate_shade(editor: &Editor, point: Point3D, wood: &Block, leaf: Option<&Block>, rng: &mut RNG) {
+    let (x0, y0, z0) = (point.x, point.y, point.z);
+    let azalea: Block = "minecraft:azalea_leaves[persistent=true]".into();
+    let flowering: Block = "minecraft:flowering_azalea_leaves[persistent=true]".into();
+    let trunk = rng.rand_i32_range(4, 6);
+    let top = y0 + trunk - 1;
+    for (y, r) in [(top - 1, 2i32), (top, 2), (top + 1, 1), (top + 2, 1)] {
+        for dx in -r..=r {
+            for dz in -r..=r {
+                let corner = dx.abs() == r && dz.abs() == r;
+                if corner && (r == 2 || y == top + 2) {
+                    continue;
+                }
+                let outer = dx.abs() == r || dz.abs() == r;
+                if outer && r == 2 && y == top && rng.percent(30) {
+                    continue;
+                }
+                if dx == 0 && dz == 0 && y <= top {
+                    continue;
+                }
+                let block = match leaf {
+                    Some(l) => l,
+                    None if rng.percent(35) => &flowering,
+                    None => &azalea,
+                };
+                editor.place_block(block, Point3D::new(x0 + dx, y, z0 + dz)).await;
+            }
+        }
+    }
+    for y in y0..=top {
+        editor.place_block_forced(wood, Point3D::new(x0, y, z0)).await;
+    }
+}
+
+/// [`Tree::Fruit`]: a two-block trunk, a ring of leaves round its top and a
+/// plus-shaped cap.
+async fn generate_fruit(editor: &Editor, point: Point3D, wood: &Block, leaf: &Block) {
+    let (x0, y0, z0) = (point.x, point.y, point.z);
+    editor.place_block(wood, Point3D::new(x0, y0, z0)).await;
+    editor.place_block(wood, Point3D::new(x0, y0 + 1, z0)).await;
+    for dx in -1..=1 {
+        for dz in -1..=1 {
+            if dx == 0 && dz == 0 {
+                continue;
+            }
+            editor.place_block(leaf, Point3D::new(x0 + dx, y0 + 2, z0 + dz)).await;
+            if dx == 0 || dz == 0 {
+                editor.place_block(leaf, Point3D::new(x0 + dx, y0 + 3, z0 + dz)).await;
+            }
+        }
+    }
+    editor.place_block(wood, Point3D::new(x0, y0 + 2, z0)).await;
+    editor.place_block(leaf, Point3D::new(x0, y0 + 3, z0)).await;
+}
+
+/// [`Tree::Palm`]: a trunk five to seven high on coarse dirt, under a star of
+/// fronds: long ones to the four sides drooping at the tips, short ones to the
+/// corners.
+async fn generate_palm(editor: &Editor, point: Point3D, wood: &Block, leaf: &Block, rng: &mut RNG) {
+    let (x0, y0, z0) = (point.x, point.y, point.z);
+    editor.place_block_forced(&"minecraft:coarse_dirt".into(), Point3D::new(x0, y0 - 1, z0)).await;
+    let top = y0 + rng.rand_i32_range(5, 8) - 1;
+    for y in y0..=top {
+        editor.place_block_forced(wood, Point3D::new(x0, y, z0)).await;
+    }
+    editor.place_block(leaf, Point3D::new(x0, top + 1, z0)).await;
+    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        editor.place_block(leaf, Point3D::new(x0 + dx, top + 1, z0 + dz)).await;
+        editor.place_block(leaf, Point3D::new(x0 + 2 * dx, top + 1, z0 + 2 * dz)).await;
+        editor.place_block(leaf, Point3D::new(x0 + 3 * dx, top, z0 + 3 * dz)).await;
+    }
+    for (dx, dz) in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
+        editor.place_block(leaf, Point3D::new(x0 + 2 * dx, top, z0 + 2 * dz)).await;
     }
 }
 
