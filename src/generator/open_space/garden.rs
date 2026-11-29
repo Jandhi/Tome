@@ -16,9 +16,10 @@ use crate::util::{HashMap, HashSet};
 use crate::editor::Editor;
 use crate::generator::buildings::BuildingID;
 use crate::generator::BuildClaim;
-use crate::geometry::{Point2D, Point3D, CARDINALS_2D};
-use crate::noise::RNG;
-use crate::generator::terrain::{generate_tree, wood_palette, Tree};
+use crate::geometry::{square_in, Point2D, Point3D, CARDINALS_2D};
+use crate::noise::{hash01, value_noise, RNG};
+use crate::generator::paths::cheapest_route;
+use crate::generator::terrain::{carve_pond, generate_tree, wood_palette, PondSize, Tree};
 
 use super::props::{cardinal_facing, is_path, put, put_forced};
 use super::garden_features::{self, Kit};
@@ -195,7 +196,7 @@ pub async fn furnish_garden(
     let mut path: HashSet<Point2D> = HashSet::default();
     if let (Some((_, _, g, _)), false) = (gate, starts.is_empty()) {
         let walk: HashSet<Point2D> = inner_set.iter().copied().chain(std::iter::once(g)).collect();
-        let cost = |c: Point2D| 10 + (40.0 * blotch(c, 2, salt ^ 0x51)) as u32;
+        let cost = |c: Point2D| 10 + (40.0 * value_noise(c, 2, salt ^ 0x51)) as u32;
         let mut legs: Vec<Point2D> = Vec::new();
         if inner.len() >= 50 {
             let deepest = from_wall.values().copied().max().unwrap_or(0);
@@ -217,7 +218,7 @@ pub async fn furnish_garden(
         legs.push(g);
         let mut from: Vec<Point2D> = starts.clone();
         for target in legs {
-            match route(&from, target, &walk, &cost) {
+            match cheapest_route(&from, target, &walk, &cost) {
                 Some(leg) => {
                     path.extend(leg.iter().copied());
                     from = vec![target];
@@ -498,7 +499,7 @@ pub async fn furnish_garden(
                     continue;
                 }
                 let Some(h) = height_at(c) else { continue; };
-                if blotch(c, 3, salt ^ 0x21) > 0.45 {
+                if value_noise(c, 3, salt ^ 0x21) > 0.45 {
                     put_forced(editor, c.x, h - 1, c.y, &pave).await;
                 }
             }
@@ -555,7 +556,7 @@ pub async fn furnish_garden(
             }
         }
         GardenLayout::Pond => {
-            let water = carve_pond(editor, &bed, &from_wall, &big_trees, &height_at, rng).await;
+            let water = garden_pond(editor, &bed, &from_wall, &big_trees, rng).await;
             // Rocks on the rim, lily pads on the water.
             let rim: Vec<Point2D> = bed
                 .iter()
@@ -599,7 +600,7 @@ pub async fn furnish_garden(
             // Moss under ferns, a bamboo clump by the back fence, clipped shrubs.
             for &c in &bed {
                 let Some(h) = height_at(c) else { continue; };
-                if blotch(c, 2, salt ^ 0x31) > 0.3 {
+                if value_noise(c, 2, salt ^ 0x31) > 0.3 {
                     put_forced(editor, c.x, h - 1, c.y, "minecraft:moss_block").await;
                 }
             }
@@ -661,6 +662,36 @@ pub async fn furnish_garden(
     (layout, special, walled)
 }
 
+/// The garden pond: in the middle of the bed, seeded at the middle of the
+/// garden's depth nearest its middle column, up to a fifth of the bed, on
+/// cells two or more from the wall with the bed all round and clear of trees.
+/// Returns its cells.
+async fn garden_pond(
+    editor: &Editor,
+    bed: &[Point2D],
+    from_wall: &HashMap<Point2D, i32>,
+    trees: &[Point2D],
+    rng: &mut RNG,
+) -> HashSet<Point2D> {
+    let bed_set: HashSet<Point2D> = bed.iter().copied().collect();
+    let ok = |c: Point2D| {
+        from_wall.get(&c).is_some_and(|&d| d >= 2)
+            && square_in(&bed_set, c, 1)
+            && !trees.iter().any(|t| (t.x - c.x).abs().max((t.y - c.y).abs()) <= 2)
+    };
+    let mut seeds: Vec<Point2D> = bed.iter().copied().filter(|&c| ok(c)).collect();
+    let deepest = seeds.iter().map(|c| from_wall[c]).max().unwrap_or(0);
+    let n = seeds.len().max(1) as i32;
+    let mid = seeds.iter().fold(Point2D::new(0, 0), |a, c| a + *c) / n;
+    seeds.sort_by_key(|c| ((from_wall[c] - (deepest + 2) / 2).abs() * 4 + (c.x - mid.x).abs() + (c.y - mid.y).abs(), c.x, c.y));
+    let size = PondSize { min_cells: 3, max_cells: (bed.len() / 5).clamp(3, 18) };
+    let salt = rng.next_i64() as u32;
+    carve_pond(editor, &seeds, &ok, size, Some("minecraft:mud"), salt)
+        .await
+        .map(|p| p.cells.into_iter().collect())
+        .unwrap_or_default()
+}
+
 /// Whether a garden is walled and closed rather than fenced, by its culture's
 /// rule and its house's frontage x depth.
 pub fn roll_walled(style: &GardenStyle, house_area: i32, rng: &mut RNG) -> bool {
@@ -709,12 +740,12 @@ async fn courtyard_wall(
             }
             continue;
         }
-        let worn = |y: i32| blotch(Point2D::new(c.x + y * 7, c.y), 2, salt ^ 0x71) > 0.6;
+        let worn = |y: i32| value_noise(Point2D::new(c.x + y * 7, c.y), 2, salt ^ 0x71) > 0.6;
         put(editor, c.x, h, c.y, if worn(0) { &base.1 } else { &base.0 }).await;
         put(editor, c.x, h + 1, c.y, if worn(1) { &body.1 } else { &body.0 }).await;
         // The creeper: broad noise picks the patches, per-cell noise rags
         // their edges and leaves gaps.
-        let grow = 0.65 * blotch(c, 4, salt ^ 0x65) + 0.35 * hash01(c.x, c.y, salt ^ 0x67);
+        let grow = 0.65 * value_noise(c, 4, salt ^ 0x65) + 0.35 * hash01(c.x, c.y, salt ^ 0x67);
         let Some((a, b)) = style.creeper.as_ref().filter(|_| grow > 0.6) else {
             put(editor, c.x, h + 2, c.y, &coping).await;
             continue;
@@ -742,10 +773,6 @@ async fn courtyard_wall(
     }
 }
 
-/// Whether the `(2r+1)` square round `c` lies in `set`.
-fn square_in(set: &HashSet<Point2D>, c: Point2D, r: i32) -> bool {
-    (-r..=r).all(|dx| (-r..=r).all(|dz| set.contains(&(c + Point2D::new(dx, dz)))))
-}
 
 /// What a layout's pieces need to know about the garden.
 struct Pieces<'a> {
@@ -909,143 +936,10 @@ async fn place_pieces(p: &mut Pieces<'_>, names: &[String], free: &[Point2D], rn
     p.taken.clone()
 }
 
-/// A pond carved in the middle of the bed: up to a fifth of it, spread from
-/// the cell deepest in the garden on noise, kept to cells level with that one
-/// so the water stays in, and clear of trees. Returns its cells.
-async fn carve_pond(
-    editor: &Editor,
-    bed: &[Point2D],
-    from_wall: &HashMap<Point2D, i32>,
-    trees: &[Point2D],
-    height_at: &dyn Fn(Point2D) -> Option<i32>,
-    rng: &mut RNG,
-) -> HashSet<Point2D> {
-    let bed_set: HashSet<Point2D> = bed.iter().copied().collect();
-    let ok = |c: Point2D| {
-        from_wall.get(&c).is_some_and(|&d| d >= 2)
-            && square_in(&bed_set, c, 1)
-            && !trees.iter().any(|t| (t.x - c.x).abs().max((t.y - c.y).abs()) <= 2)
-    };
-    let mut seeds: Vec<Point2D> = bed.iter().copied().filter(|&c| ok(c)).collect();
-    // The middle of the garden's depth, nearest its middle column.
-    let deepest = seeds.iter().map(|c| from_wall[c]).max().unwrap_or(0);
-    let n = seeds.len().max(1) as i32;
-    let mid = seeds.iter().fold(Point2D::new(0, 0), |a, c| a + *c) / n;
-    seeds.sort_by_key(|c| ((from_wall[c] - (deepest + 2) / 2).abs() * 4 + (c.x - mid.x).abs() + (c.y - mid.y).abs(), c.x, c.y));
-    let Some(&first) = seeds.first() else { return HashSet::default() };
-    let Some(h0) = height_at(first) else { return HashSet::default() };
-    let target = (bed.len() / 5).clamp(3, 18);
-    let salt = rng.next_i64() as u32;
-    let score = |a: &Point2D| ((a.x - first.x).pow(2) + (a.y - first.y).pow(2)) as f32 + 3.0 * hash01(a.x, a.y, salt);
-    let mut water: HashSet<Point2D> = HashSet::default();
-    let mut frontier = vec![first];
-    while water.len() < target && !frontier.is_empty() {
-        frontier.sort_by(|a, b| score(a).partial_cmp(&score(b)).unwrap().then((a.x, a.y).cmp(&(b.x, b.y))));
-        let c = frontier.remove(0);
-        if water.contains(&c) || !ok(c) || height_at(c) != Some(h0) {
-            continue;
-        }
-        water.insert(c);
-        for d in CARDINALS_2D {
-            frontier.push(c + d);
-        }
-    }
-    for &c in &water {
-        put_forced(editor, c.x, h0 - 2, c.y, "minecraft:mud").await;
-        put_forced(editor, c.x, h0 - 1, c.y, "minecraft:water").await;
-    }
-    water
-}
-
-/// A clump of bamboo round `c`: three to five stalks on `bed` cells next to
-/// it, four to seven high. Returns the stalk cells.
-pub(super) async fn bamboo_clump(editor: &Editor, c: Point2D, bed: &[Point2D], height_at: &dyn Fn(Point2D) -> Option<i32>, rng: &mut RNG) -> Vec<Point2D> {
-    let mut cells: Vec<Point2D> = bed.iter().copied().filter(|b| (b.x - c.x).abs() <= 1 && (b.y - c.y).abs() <= 1).collect();
-    cells.sort_by_key(|b| (b.x, b.y));
-    rng.shuffle(&mut cells);
-    cells.truncate(rng.rand_i32_range(3, 6) as usize);
-    for &s in &cells {
-        let Some(h) = height_at(s) else { continue; };
-        put_forced(editor, s.x, h - 1, s.y, "minecraft:grass_block").await;
-        let tall = rng.rand_i32_range(4, 8);
-        for i in 0..tall {
-            let leaves = match tall - 1 - i {
-                0 | 1 => "large",
-                2 => "small",
-                _ => "none",
-            };
-            put(editor, s.x, h + i, s.y, &format!("minecraft:bamboo[age=1,leaves={leaves},stage=0]")).await;
-        }
-    }
-    cells
-}
 
 
-/// Cheapest 4-connected route over `walk` from any of `from` to `to`, each
-/// cell entered costing `cost(cell)`. `None` when `to` can't be reached.
-fn route(from: &[Point2D], to: Point2D, walk: &HashSet<Point2D>, cost: &dyn Fn(Point2D) -> u32) -> Option<Vec<Point2D>> {
-    use std::cmp::Reverse;
-    use std::collections::BinaryHeap;
-    let mut best: HashMap<Point2D, u32> = HashMap::default();
-    let mut prev: HashMap<Point2D, Point2D> = HashMap::default();
-    let mut heap = BinaryHeap::new();
-    for &s in from {
-        if walk.contains(&s) {
-            best.insert(s, 0);
-            heap.push(Reverse((0u32, s.x, s.y)));
-        }
-    }
-    while let Some(Reverse((d, x, z))) = heap.pop() {
-        let c = Point2D::new(x, z);
-        if c == to {
-            let mut out = vec![c];
-            let mut cur = c;
-            while let Some(&p) = prev.get(&cur) {
-                out.push(p);
-                cur = p;
-            }
-            return Some(out);
-        }
-        if best.get(&c).is_some_and(|&b| d > b) {
-            continue;
-        }
-        for dir in CARDINALS_2D {
-            let n = c + dir;
-            if !walk.contains(&n) {
-                continue;
-            }
-            let nd = d + cost(n);
-            if best.get(&n).map_or(true, |&b| nd < b) {
-                best.insert(n, nd);
-                prev.insert(n, c);
-                heap.push(Reverse((nd, n.x, n.y)));
-            }
-        }
-    }
-    None
-}
 
-/// A hash of a cell into [0, 1).
-pub(super) fn hash01(x: i32, z: i32, salt: u32) -> f32 {
-    let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (z as u32).wrapping_mul(0x85EB_CA77) ^ salt.wrapping_mul(0xC2B2_AE3D);
-    h ^= h >> 15;
-    h = h.wrapping_mul(0x2C1B_3C6D);
-    h ^= h >> 12;
-    h = h.wrapping_mul(0x297A_2D39);
-    h ^= h >> 15;
-    (h & 0xFFFF) as f32 / 65536.0
-}
 
-/// Smooth value noise in [0, 1): hashed corners `scale` cells apart, blended,
-/// so neighbouring cells agree and patches form instead of speckle.
-pub(super) fn blotch(c: Point2D, scale: i32, salt: u32) -> f32 {
-    let (gx, gz) = (c.x.div_euclid(scale), c.y.div_euclid(scale));
-    let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
-    let tx = smooth(c.x.rem_euclid(scale) as f32 / scale as f32);
-    let tz = smooth(c.y.rem_euclid(scale) as f32 / scale as f32);
-    let a = hash01(gx, gz, salt) * (1.0 - tx) + hash01(gx + 1, gz, salt) * tx;
-    let b = hash01(gx, gz + 1, salt) * (1.0 - tx) + hash01(gx + 1, gz + 1, salt) * tx;
-    a * (1.0 - tz) + b * tz
-}
+
 
 

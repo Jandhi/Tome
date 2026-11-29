@@ -152,3 +152,8 @@ pub fn get_surrounding_set(points: &HashSet<Point2D>, distance: u32) -> HashSet<
             .collect();
     }
 }
+
+/// Whether the `(2r+1)` square round `c` lies in `set`.
+pub fn square_in(set: &HashSet<Point2D>, c: Point2D, r: i32) -> bool {
+    (-r..=r).all(|dx| (-r..=r).all(|dz| set.contains(&(c + Point2D::new(dx, dz)))))
+}
