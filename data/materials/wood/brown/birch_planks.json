@@ -1,7 +1,7 @@
 {
     "id" : "birch_planks",
     "connections" : {
-        "darker" : "oak_plank"
+        "darker" : "oak_planks"
     },
     "blocks" : {
         "block"              : "minecraft:birch_planks",

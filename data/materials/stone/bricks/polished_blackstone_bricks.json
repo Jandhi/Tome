@@ -1,7 +1,8 @@
 {
     "id" : "polished_blackstone_bricks",
     "connections" : {
-        "lighter" : "deepslate_bricks"
+        "lighter" : "deepslate_bricks",
+        "more_worn" : "cracked_polished_blackstone_bricks"
     },
     "blocks" : {
         "block" : "minecraft:polished_blackstone_bricks",

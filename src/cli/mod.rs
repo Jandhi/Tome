@@ -5,6 +5,7 @@ pub mod compare;
 pub mod houses;
 pub mod live;
 pub mod offline;
+pub mod ramps;
 pub mod render;
 pub mod view;
 

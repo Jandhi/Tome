@@ -1,0 +1,13 @@
+{
+    "id": "stone",
+    "connections": {
+        "more_worn": "cobblestone"
+    },
+    "blocks": {
+        "block": "minecraft:stone",
+        "stairs": "minecraft:stone_stairs",
+        "slab": "minecraft:stone_slab",
+        "pressure_plate": "minecraft:stone_pressure_plate",
+        "button": "minecraft:stone_button"
+    }
+}

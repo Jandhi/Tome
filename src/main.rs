@@ -139,6 +139,14 @@ async fn main() {
         }
         return;
     }
+    if args.iter().any(|a| a == "--ramps") {
+        let out_dir = arg_after("--ramps", 1).filter(|a| !a.starts_with("--"));
+        if let Err(e) = cli::ramps::run_ramps(out_dir, arg_after("--blocks", 1)) {
+            eprintln!("Ramp check failed: {e:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
     // House specs for a settlement run (`--spec <file>`, repeatable), read up
     // front so a typo fails before anything is generated.
     let specs = match cli::settlement_specs(&args) {

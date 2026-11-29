@@ -1,0 +1,11 @@
+{
+    "id": "cracked_stone_bricks",
+    "connections": {
+        "more_worn": "mossy_stone_bricks"
+    },
+    "blocks": {
+        "block": "minecraft:cracked_stone_bricks",
+        "pressure_plate": "minecraft:stone_pressure_plate",
+        "button": "minecraft:stone_button"
+    }
+}

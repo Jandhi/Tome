@@ -2,7 +2,7 @@
     "id" : "jungle_planks",
     "connections" : {
         "lighter" : "cherry_planks",
-        "darker" : "mangrove_planks"
+        "darker" : "acacia_planks"
     },
     "blocks" : {
         "block"              : "minecraft:jungle_planks",

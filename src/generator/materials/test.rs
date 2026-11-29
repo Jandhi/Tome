@@ -31,6 +31,56 @@ mod tests {
         assert_eq!(material.less(MaterialFeature::Shade).unwrap().as_str(), "darker_material");
     }
 
+    fn materials_from(list: serde_json::Value) -> crate::util::HashMap<MaterialId, Material> {
+        serde_json::from_value::<Vec<Material>>(list)
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.id().clone(), m))
+            .collect()
+    }
+
+    #[test]
+    fn connection_problems_catch_bad_links() {
+        use crate::generator::materials::material::connection_problems;
+        use serde_json::json;
+        let block = json!({ "block": "minecraft:stone" });
+
+        // Missing target (the old `spruce_plank` typo).
+        let m = materials_from(json!([
+            { "id": "oak", "connections": { "darker": "spruce_plank" }, "blocks": block },
+        ]));
+        let p = connection_problems(&m);
+        assert!(p.iter().any(|s| s.contains("unknown material 'spruce_plank'")), "{p:?}");
+
+        // Contradicting reverse (the old acacia/jungle/mangrove knot).
+        let m = materials_from(json!([
+            { "id": "a", "connections": { "lighter": "b" }, "blocks": block },
+            { "id": "b", "connections": { "darker": "c" }, "blocks": block },
+            { "id": "c", "connections": { "lighter": "b" }, "blocks": block },
+        ]));
+        let p = connection_problems(&m);
+        assert!(p.iter().any(|s| s.starts_with("a:") && s.contains("not mirrored")), "{p:?}");
+
+        // Loop.
+        let m = materials_from(json!([
+            { "id": "a", "connections": { "more_worn": "b" }, "blocks": block },
+            { "id": "b", "connections": { "more_worn": "a" }, "blocks": block },
+        ]));
+        let p = connection_problems(&m);
+        assert!(p.iter().any(|s| s.contains("loops")), "{p:?}");
+
+        // Two ramps merging into one step, with no reverse link: fine.
+        let m = materials_from(json!([
+            { "id": "wool", "connections": { "more_worn": "calcite" }, "blocks": block },
+            { "id": "concrete", "connections": { "more_worn": "diorite" }, "blocks": block },
+            { "id": "calcite", "connections": { "more_worn": "diorite" }, "blocks": block },
+            { "id": "diorite", "connections": {}, "blocks": block },
+        ]));
+        assert!(connection_problems(&m).is_empty());
+        let ramp: Vec<String> = Material::ramp(&"wool".into(), &m).iter().map(|i| i.as_str().to_string()).collect();
+        assert_eq!(ramp, ["wool", "calcite", "diorite"]);
+    }
+
     #[test]
     fn load_materials() {
         init_logger();

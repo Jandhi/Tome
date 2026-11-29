@@ -2,7 +2,8 @@
     "id" : "cobblestone",
     "connections" : {
         "lighter" : "andesite",
-        "darker" : "deepslate"
+        "darker" : "deepslate",
+        "more_worn" : "mossy_cobblestone"
     },
     "blocks" : {
         "block" : "minecraft:cobblestone",

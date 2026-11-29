@@ -1,0 +1,9 @@
+{
+    "id": "calcite",
+    "connections": {
+        "more_worn": "polished_diorite"
+    },
+    "blocks": {
+        "block": "minecraft:calcite"
+    }
+}
