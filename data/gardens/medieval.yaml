@@ -3,7 +3,7 @@
 # Every field is described in data/gardens/README.md.
 
 layouts:
-  - { layout: kitchen, weight: 50 }
+  - { layout: vegetable, weight: 50 }
   - { layout: orchard, weight: 20 }
   - { layout: flowers, weight: 15 }
   - { layout: work_yard, weight: 15 }
@@ -55,10 +55,10 @@ tufts:
   - { below: 0.13, block: "$flower" }
 
 crops:
-  - "minecraft:wheat[age=7]"
   - "minecraft:carrots[age=7]"
   - "minecraft:potatoes[age=7]"
   - "minecraft:beetroots[age=3]"
+  - "minecraft:pumpkin"
 
 flowers:
   - "minecraft:poppy"
