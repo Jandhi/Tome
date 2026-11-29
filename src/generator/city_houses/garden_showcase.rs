@@ -164,6 +164,8 @@ pub async fn run_garden_showcase(
                             building: out.building_id,
                             ring,
                             lot: street,
+                            // Every showcase house is there to be gardened.
+                            has_plot: true,
                             ramp_cells,
                             entrances,
                         });
