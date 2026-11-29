@@ -1,6 +1,7 @@
 {
     "id": "stone",
     "connections": {
+        "charred" : "cobbled_deepslate",
         "more_worn": "cobblestone",
         "wetter": "mossy_cobblestone"
     },

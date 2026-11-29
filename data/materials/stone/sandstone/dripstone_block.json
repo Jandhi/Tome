@@ -1,0 +1,7 @@
+{
+    "id" : "dripstone_block",
+    "connections" : {},
+    "blocks" : {
+        "block" : "minecraft:dripstone_block"
+    }
+}

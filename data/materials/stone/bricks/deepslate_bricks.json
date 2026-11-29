@@ -1,6 +1,7 @@
 {
     "id" : "deepslate_bricks",
     "connections" : {
+        "charred" : "polished_blackstone_bricks",
         "lighter" : "stone_bricks",
         "darker" : "polished_blackstone_bricks",
         "more_worn" : "cracked_deepslate_bricks"

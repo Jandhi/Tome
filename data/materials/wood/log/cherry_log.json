@@ -1,6 +1,6 @@
 {
     "id" : "cherry_log",
-    "connections" : {},
+    "connections" : { "charred" : "dark_oak_log" },
     "blocks" : {
         "block" : "minecraft:cherry_log",
         "shelf" : "minecraft:cherry_shelf"

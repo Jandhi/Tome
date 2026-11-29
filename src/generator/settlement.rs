@@ -1853,12 +1853,12 @@ pub async fn generate_settlement_with(
                             bctx.wetness = crate::generator::buildings_v2::climate::Climate::from_biome(&biome).base_wetness();
                         }
                         // Its condition from its district's vibe (a spec that pins
-                        // one keeps it). A manor is never a ruin: its family still
-                        // holds it, however run down.
+                        // one keeps it). A manor is never a ruin or burnt: its
+                        // family still holds it, however run down.
                         if spec.as_ref().map_or(true, |s| s.condition.is_none()) {
                             use crate::generator::buildings_v2::condition::Condition;
                             let mut c = vibe_data.roll_condition(lot_vibe(lot_idx), &decay_noise, centre, &mut house_seed.stream("condition.roll"));
-                            if size_class == SizeClass::Manor && c == Condition::Ruin {
+                            if size_class == SizeClass::Manor && matches!(c, Condition::Ruin | Condition::Burnt) {
                                 c = Condition::Decrepit;
                             }
                             bctx.condition = c;
@@ -1938,7 +1938,7 @@ pub async fn generate_settlement_with(
                                 // is a tier poorer than its size says.
                                 use crate::generator::buildings_v2::condition::Condition;
                                 *condition_counts.entry(output.condition.label().to_string()).or_insert(0) += 1;
-                                if output.condition != Condition::Ruin {
+                                if output.condition.lived_in() {
                                     let wealth = crate::generator::population::Wealth::from_size_class(size_class);
                                     town_anchors.push(crate::generator::population::HouseAnchors {
                                         scenes: std::mem::take(&mut output.npc_anchors),
@@ -1989,7 +1989,11 @@ pub async fn generate_settlement_with(
                                         has_plot,
                                         ramp_cells,
                                         entrances,
-                                        overgrown: output.condition == crate::generator::buildings_v2::condition::Condition::Ruin,
+                                        garden: match output.condition {
+                                            crate::generator::buildings_v2::condition::Condition::Ruin => Some(crate::generator::open_space::GardenLayout::Overgrown),
+                                            crate::generator::buildings_v2::condition::Condition::Burnt => Some(crate::generator::open_space::GardenLayout::Scorched),
+                                            _ => None,
+                                        },
                                     });
                                     house_palettes.push(palette.clone());
                                 }
@@ -2256,7 +2260,7 @@ pub async fn generate_settlement_with(
                 let kit = crate::generator::open_space::GardenKit::with_palette(&house_palettes[g.house], &data.materials, &theme);
                 let (_, _, walled, wall_cells) = crate::generator::open_space::furnish_garden(
                     &*editor, i, &g.cells, g.building, g.into, &g.gates, &g.doors, &owners, &fences, &theme, &garden_style, &kit,
-                    placed_houses[g.house].overgrown.then_some(crate::generator::open_space::GardenLayout::Overgrown),
+                    placed_houses[g.house].garden,
                     walled_by[i], &walls, &mut garden_rng,
                 ).await;
                 // A garden wall weathers like the houses: same level, wetness

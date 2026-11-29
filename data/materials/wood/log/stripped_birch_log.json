@@ -1,6 +1,6 @@
 {
     "id" : "stripped_birch_log",
-    "connections" : {},
+    "connections" : { "charred" : "dark_oak_log" },
     "blocks" : {
         "block" : "minecraft:stripped_birch_log",
         "shelf" : "minecraft:birch_shelf"

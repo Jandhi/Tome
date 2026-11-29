@@ -1,6 +1,7 @@
 {
     "id": "mossy_cobblestone",
     "connections": {
+        "charred" : "cobbled_deepslate",
         "more_worn": "tuff"
     },
     "blocks": {

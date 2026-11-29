@@ -1,6 +1,6 @@
 {
     "id" : "stripped_acacia_log",
-    "connections" : {},
+    "connections" : { "charred" : "dark_oak_log" },
     "blocks" : {
         "block" : "minecraft:stripped_acacia_log",
         "shelf" : "minecraft:acacia_shelf"

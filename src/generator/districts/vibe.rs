@@ -67,7 +67,7 @@ pub struct Vibe {
 #[serde(deny_unknown_fields, default)]
 pub struct Stray {
     pub decrepit: f32,
-    pub ruin: f32,
+    pub burnt: f32,
 }
 
 /// `data/district_vibes.yaml`.
@@ -130,15 +130,16 @@ impl VibeData {
         if out.is_empty() { even() } else { out }
     }
 
-    /// A house's condition: the stray chance first, then its district's
+    /// A house's condition: the stray chances first (any house may be burnt
+    /// or decrepit), then its district's
     /// vibe (none: aged), its decay odds swayed by the town's decay noise at
     /// `at` (`noise`, see [`decay_noise`]).
     pub fn roll_condition(&self, vibe: Option<&str>, noise: &Perlin, at: Point2D, rng: &mut RNG) -> Condition {
         let r = rng.rand_i32(100_000) as f32 / 1000.0;
-        if r < self.stray.ruin {
-            return Condition::Ruin;
+        if r < self.stray.burnt {
+            return Condition::Burnt;
         }
-        if r < self.stray.ruin + self.stray.decrepit {
+        if r < self.stray.burnt + self.stray.decrepit {
             return Condition::Decrepit;
         }
         let Some(v) = vibe.and_then(|n| self.vibes.get(n)) else { return Condition::Aged };
@@ -175,13 +176,14 @@ mod tests {
         let noise = decay_noise(1);
         for name in data.vibes.keys() {
             let mut rng = RNG::new(5);
-            let mut counts = [0u32; 4];
+            let mut counts = [0u32; Condition::ALL.len()];
             for i in 0..2000 {
                 let c = data.roll_condition(Some(name), &noise, Point2D::new(i * 7, i * 3), &mut rng);
                 counts[Condition::ALL.iter().position(|&x| x == c).unwrap()] += 1;
             }
-            // Every vibe lets the stray chance through.
-            assert!(counts[2] > 0, "{name}: {counts:?}");
+            // Every vibe lets the stray chances through: decrepit and burnt.
+            let burnt = Condition::ALL.iter().position(|&x| x == Condition::Burnt).unwrap();
+            assert!(counts[2] > 0 && counts[burnt] > 0, "{name}: {counts:?}");
         }
         // Fallen districts decay far more than prosperous ones.
         let decay = |name: &str| {

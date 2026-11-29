@@ -12,3 +12,14 @@ erosion:
   stone: 0.25
 # Blocks that belong to no material (glass, trim, furniture).
 erosion_default: 0.7
+
+# How readily each material group burns in a burnt house, 0 (never) to 1.
+# Timber and planks go, plaster and wool nearly all; stone stands, sooted.
+burn:
+  wood: 1.0
+  flowers: 1.0
+  misc: 0.9
+  ground: 0.2
+  stone: 0.0
+# Blocks of no material that aren't obviously cloth or stone.
+burn_default: 0.8

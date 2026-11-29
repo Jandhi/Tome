@@ -14,6 +14,7 @@
 //!
 //! Every choice draws from the house's own `condition` stream.
 
+mod burnt;
 mod decrepit;
 mod overgrowth;
 mod ruin;
@@ -33,6 +34,7 @@ use super::frame::Frame;
 use super::rooms::RoomPlan;
 use super::walls::{WallSegments, WeatheringScore};
 
+pub use burnt::burn as burn_house;
 pub use decrepit::damage as damage_decrepit;
 pub use overgrowth::{cobwebs, open_floor_plants, vines, wall_foot_plants};
 pub use ruin::{check_ruin, collapse as collapse_ruin, RuinCut};
@@ -50,10 +52,13 @@ pub enum Condition {
     Decrepit,
     /// Heaviest weathering and structural collapse; nobody lives there.
     Ruin,
+    /// Gutted by fire: what burns is gone, the rest charred and sooted;
+    /// nobody lives there and nothing has grown back yet.
+    Burnt,
 }
 
 impl Condition {
-    pub const ALL: [Condition; 4] = [Condition::New, Condition::Aged, Condition::Decrepit, Condition::Ruin];
+    pub const ALL: [Condition; 5] = [Condition::New, Condition::Aged, Condition::Decrepit, Condition::Ruin, Condition::Burnt];
 
     /// Multiplier on the weathering level's age.
     pub fn weathering_scale(self) -> f32 {
@@ -62,12 +67,14 @@ impl Condition {
             Condition::Aged => 1.0,
             Condition::Decrepit => 1.35,
             Condition::Ruin => 1.5,
+            // Not weathered: charred and sooted by its own pass.
+            Condition::Burnt => 0.0,
         }
     }
 
     /// Whether people live here (NPC anchors, exterior props).
     pub fn lived_in(self) -> bool {
-        self != Condition::Ruin
+        !matches!(self, Condition::Ruin | Condition::Burnt)
     }
 
     /// The snake_case word a spec writes.
@@ -77,6 +84,7 @@ impl Condition {
             Condition::Aged => "aged",
             Condition::Decrepit => "decrepit",
             Condition::Ruin => "ruin",
+            Condition::Burnt => "burnt",
         }
     }
 }
@@ -90,6 +98,10 @@ pub struct ConditionData {
     pub erosion: std::collections::BTreeMap<String, f32>,
     /// For blocks of no material.
     pub erosion_default: f32,
+    /// How readily each material group burns (`0..=1`), for burnt houses.
+    pub burn: std::collections::BTreeMap<String, f32>,
+    /// For blocks of no material that aren't obviously cloth or stone.
+    pub burn_default: f32,
 }
 
 impl ConditionData {
@@ -171,6 +183,9 @@ pub struct DamageStats {
     pub furniture_kept: u32,
     /// Blocks worn down a shape (block to stairs, stairs to slab).
     pub decayed: u32,
+    /// Burnt: blocks walked along their `charred` chain, and ash patches.
+    pub charred: u32,
+    pub ash: u32,
 }
 
 /// Everything the condition passes read about a built house. Cells are
