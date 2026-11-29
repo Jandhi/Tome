@@ -224,7 +224,7 @@ pub async fn build(editor: &Editor, name: &str, c: Point2D, h: i32, toward_house
             // Three to five bamboo stalks of four to seven blocks.
             let around: Vec<Point2D> = (-1..=1).flat_map(|dx| (-1..=1).map(move |dz| c + Point2D::new(dx, dz))).collect();
             let height_at = |q: Point2D| editor.world().get_ocean_floor_height_at(q);
-            super::garden::bamboo_clump(editor, c, &around, &height_at, rng).await;
+            crate::generator::terrain::bamboo_clump(editor, c, &around, &height_at, rng).await;
         }
         "stone_lantern" => {
             // A lantern on a stone post (a toro).

@@ -1,4 +1,6 @@
 mod forest;
+mod plants;
+mod pond;
 mod test;
 mod tree;
 mod tree_cutter;
@@ -6,6 +8,8 @@ mod tree_feature;
 mod terraforming;
 
 pub use forest::Forest;
+pub use plants::bamboo_clump;
+pub use pond::{carve_pond, Pond, PondSize};
 pub use forest::ForestId;
 pub use tree::Tree;
 pub use tree::{generate_tree, wood_palette};
