@@ -11,6 +11,7 @@ use crate::generator::buildings_v2::Culture;
 use crate::geometry::Point2D;
 
 use super::garden::GardenLayout;
+use crate::generator::terrain::Tree;
 use crate::noise::{hash01, value_noise};
 
 #[derive(Debug, Clone, Deserialize)]
@@ -136,6 +137,21 @@ pub struct TreeStyle {
     pub wood: String,
     #[serde(default)]
     pub soil: Option<String>,
+    /// Species a shade tree is picked from (a moss garden always grows an
+    /// azalea): any tree `generate_tree` builds, by its snake_case name.
+    #[serde(default = "default_shade")]
+    pub shade: Vec<Tree>,
+    /// Species an orchard's small fruit trees are picked from.
+    #[serde(default = "default_fruit")]
+    pub fruit: Vec<Tree>,
+}
+
+fn default_shade() -> Vec<Tree> {
+    vec![Tree::Shade]
+}
+
+fn default_fruit() -> Vec<Tree> {
+    vec![Tree::Fruit]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -200,7 +216,17 @@ impl GardenStyle {
             Culture::Japanese => "japanese",
         };
         let path = format!("gardens/{name}.yaml");
-        crate::data::load_yaml(&path).map_err(|e| anyhow::anyhow!("data/{path}: {e}"))
+        let style: GardenStyle = crate::data::load_yaml(&path).map_err(|e| anyhow::anyhow!("data/{path}: {e}"))?;
+        let trees = &style.trees;
+        if trees.shade.is_empty() || trees.fruit.is_empty() {
+            anyhow::bail!("data/{path}: trees.shade and trees.fruit need at least one species");
+        }
+        let unbuilt: Vec<String> =
+            trees.shade.iter().chain(&trees.fruit).filter(|t| !t.is_hand_built()).map(|t| format!("{t:?}")).collect();
+        if !unbuilt.is_empty() {
+            anyhow::bail!("data/{path}: no hand-built shape for garden tree(s) {}", unbuilt.join(", "));
+        }
+        Ok(style)
     }
 
     /// The first patch in `patches` that covers `c`.
@@ -222,5 +248,28 @@ impl GardenStyle {
     /// The layouts in order, without weights.
     pub fn layout_list(&self) -> Vec<GardenLayout> {
         self.layouts.iter().map(|w| w.layout).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_culture_file_loads_with_buildable_trees() {
+        for culture in [Culture::Medieval, Culture::Desert, Culture::Japanese] {
+            let style = GardenStyle::for_culture(culture).unwrap();
+            assert!(style.trees.shade.iter().chain(&style.trees.fruit).all(|t| t.is_hand_built()));
+        }
+    }
+
+    #[test]
+    fn tree_species_parse_by_name() {
+        let t: TreeStyle = serde_yaml::from_str("{ shade_trees: true, wood: oak, shade: [shade, medium_birch], fruit: [small_oak] }").unwrap();
+        assert_eq!(t.shade, vec![Tree::Shade, Tree::MediumBirch]);
+        assert_eq!(t.fruit, vec![Tree::SmallOak]);
+        let t: TreeStyle = serde_yaml::from_str("{ shade_trees: true, wood: oak }").unwrap();
+        assert_eq!((t.shade, t.fruit), (vec![Tree::Shade], vec![Tree::Fruit]));
+        assert!(!Tree::SmallCherry.is_hand_built() && Tree::Palm.is_hand_built());
     }
 }
