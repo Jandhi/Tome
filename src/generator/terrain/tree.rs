@@ -77,6 +77,20 @@ pub enum Tree {
     Palm,
 }
 
+impl Tree {
+    /// Whether [`generate_tree`] builds this species itself. Jungle, baobab and
+    /// cherry are only grown by the server (`generate_tree_feature`), so
+    /// `generate_tree` places nothing for them.
+    pub fn is_hand_built(self) -> bool {
+        !matches!(
+            self,
+            Tree::MegaJungle | Tree::LargeJungle | Tree::MediumJungle | Tree::SmallJungle
+                | Tree::MegaBaobab | Tree::LargeBaobab | Tree::MediumBaobab | Tree::SmallBaobab
+                | Tree::SmallCherry | Tree::MediumCherry | Tree::LargeCherry
+        )
+    }
+}
+
 /// A one-wood tree palette for [`generate_tree`]: `<wood>_log` and persistent
 /// `<wood>_leaves`, oak leaves for a wood that has none of its own.
 pub fn wood_palette(wood: &str) -> HashMap<String, HashMap<String, f32>> {
