@@ -11,7 +11,7 @@ Blocks in `fence` and `wall` are either a plain id (`"minecraft:bamboo_fence"`) 
 
 | Key | What it is |
 |---|---|
-| `layouts` | `[{layout, weight}]`: the layouts gardens are rolled from, in order (one entry: no roll). Layouts: `kitchen`, `flowers`, `orchard`, `work_yard`, `courtyard`, `zen`, `pond`, `moss`. A strip too shallow for beds is always a `work_yard`. |
+| `layouts` | `[{layout, weight}]`: the layouts gardens are rolled from, in order (one entry: no roll). Layouts: `vegetable`, `flowers`, `orchard`, `work_yard`, `courtyard`, `zen`, `pond`, `moss`. A strip too shallow for beds is always a `work_yard`. |
 | `walled` | When a garden is walled and closed (no gate, no garden path) instead of fenced: `{always: true}`, or `{big_house_area, big, other}` = percent chance behind houses whose frontage x depth is at least `big_house_area`, and behind the rest. |
 | `pieces` | `{layout: [name, ...]}`: what each layout sets, in order. A name is a feature (below) or a group: `azalea_shrubs` (clipped shrubs against the fence), `palms` (date palms at the back), `pots` (pots about the bed, from `pots`). Counts grow with the garden. A layout left out sets its usual pieces: zen and pond `[stone_lantern, azalea_shrubs]`, moss `[bamboo, stone_lantern, azalea_shrubs]`, courtyard `[palms, bench, pots]`, the rest none. |
 | `fence` | `{post, gate, corner_lantern_chance}`: an open garden's fence; the gate gets its `facing`; leave the lantern chance out for none. |
@@ -22,7 +22,7 @@ Blocks in `fence` and `wall` are either a plain id (`"minecraft:bamboo_fence"`) 
 | `wall_props` | Props set against the house wall (a work yard's first is a woodpile). |
 | `yard_extras` | A work yard's scattered extras. |
 | `tufts` | `[{below, block}]`: on leftover lawn, the first entry whose `below` a per-cell hash is under; `$flower` picks from `flowers`. |
-| `crops`, `flowers`, `pots` | Kitchen crops, flower bed and orchard flowers, a courtyard's pots. |
+| `crops`, `flowers`, `pots` | Vegetable garden crops, one to each two-row bed (`minecraft:pumpkin` or `minecraft:melon` grows as a row of stems with fruit beside), flower bed and orchard flowers, a courtyard's pots. |
 | `trees` | `{shade_trees, wood, soil}`: whether layouts other than courtyard (and zen, half the time) plant a shade tree; its wood (`oak`, `spruce`, `birch`, `dark_oak`, `cherry`); a block under its trunk. |
 | `specials`, `special_chance` | Rare features (names of pieces in `features/`), picked evenly, and the percent of gardens that get one. |
 

@@ -1,7 +1,7 @@
 //! Furnishing for a town house's own back garden (see
 //! `city_houses::plots`): a plot behind the house with a gate to the street or
 //! open ground and a winding path to it from the back door. Each culture has
-//! its own gardens: medieval ones are fenced cottage gardens (kitchen garden,
+//! its own gardens: medieval ones are fenced cottage gardens (vegetable garden,
 //! flowers, orchard or work yard) on lawn patched with worn earth and moss;
 //! desert ones are walled courtyards with palms and pots; Japanese ones sit
 //! behind bamboo fences as raked-gravel, pond or moss gardens (or a vegetable
@@ -31,7 +31,9 @@ use serde_derive::Deserialize;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GardenLayout {
-    Kitchen,
+    /// Two-row vegetable beds between paths, a vegetable to each bed;
+    /// pumpkins and melons as a stem row with the fruit beside it.
+    Vegetable,
     Flowers,
     Orchard,
     WorkYard,
@@ -410,24 +412,48 @@ pub async fn furnish_garden(
     }
 
     match layout {
-        GardenLayout::Kitchen => {
-            // Two crop rows to every path row, the paths running away from the house.
-            let crops = [rng.choose(&style.crops).as_str(), rng.choose(&style.crops).as_str()];
+        GardenLayout::Vegetable => {
+            // Two rows to a bed, a path row between beds, the paths running
+            // away from the house. Each bed grows one vegetable; a gourd bed
+            // is a row of stems with the fruit on the row beside, here and
+            // there.
+            let mut bands: Vec<i32> = bed.iter().map(|&c| col(c).div_euclid(3)).collect();
+            bands.sort();
+            bands.dedup();
+            let crop_of: HashMap<i32, &str> = bands.iter().map(|&b| (b, rng.choose(&style.crops).as_str())).collect();
+            let toward = cardinal_facing(across);
+            let in_bed: HashSet<Point2D> = bed.iter().copied().collect();
             for &c in &bed {
                 let Some(h) = height_at(c) else { continue; };
                 let k = col(c).rem_euclid(3);
+                occupied.insert(c);
                 if k == 2 {
                     put_forced(editor, c.x, h - 1, c.y, "minecraft:dirt_path").await;
-                } else {
-                    put_forced(editor, c.x, h - 1, c.y, "minecraft:farmland[moisture=7]").await;
-                    put(editor, c.x, h, c.y, crops[k as usize]).await;
+                    continue;
                 }
-                occupied.insert(c);
+                put_forced(editor, c.x, h - 1, c.y, "minecraft:farmland[moisture=7]").await;
+                let crop = crop_of[&col(c).div_euclid(3)];
+                let Some(gourd) = crop.strip_prefix("minecraft:").filter(|g| matches!(*g, "pumpkin" | "melon")) else {
+                    put(editor, c.x, h, c.y, crop).await;
+                    continue;
+                };
+                // The stem row (k 0) reaches across to the fruit row (k 1).
+                let fruit_at = |f: Point2D| in_bed.contains(&f) && hash01(f.x, f.y, salt ^ 0x51) < 0.5;
+                if k == 0 {
+                    let stem = if fruit_at(c + across) {
+                        format!("minecraft:attached_{gourd}_stem[facing={toward}]")
+                    } else {
+                        format!("minecraft:{gourd}_stem[age=7]")
+                    };
+                    put(editor, c.x, h, c.y, &stem).await;
+                } else if fruit_at(c) {
+                    put(editor, c.x, h, c.y, crop).await;
+                }
             }
         }
         GardenLayout::Flowers => {
             // Beds two wide, one flower to a bed, grass paths between, as the
-            // kitchen garden lays its crops.
+            // vegetable garden lays its beds.
             let mut kinds: Vec<&str> = style.flowers.iter().map(|f| f.as_str()).collect();
             rng.shuffle(&mut kinds);
             for &c in &bed {
