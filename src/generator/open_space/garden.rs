@@ -384,7 +384,7 @@ pub async fn furnish_garden(
             if let Some(soil) = &style.trees.soil {
                 put_forced(editor, c.x, h - 1, c.y, soil).await;
             }
-            let tree = if layout == GardenLayout::Moss { Tree::AzaleaShade } else { Tree::Shade };
+            let tree = if layout == GardenLayout::Moss { Tree::AzaleaShade } else { pick_tree(&style.trees.shade, rng) };
             generate_tree(tree, editor, Point3D::new(c.x, h, c.y), rng, &wood_palette(&style.trees.wood)).await;
             big_trees.push(c);
         }
@@ -504,7 +504,8 @@ pub async fn furnish_garden(
                     continue;
                 }
                 let Some(h) = height_at(c) else { continue; };
-                generate_tree(Tree::Fruit, editor, Point3D::new(c.x, h, c.y), rng, &wood_palette(theme.wood)).await;
+                let tree = pick_tree(&style.trees.fruit, rng);
+                generate_tree(tree, editor, Point3D::new(c.x, h, c.y), rng, &wood_palette(theme.wood)).await;
                 trees.push(c);
             }
             // A hive beside one trunk, for the blossom.
@@ -703,6 +704,14 @@ pub async fn furnish_garden(
         put(editor, c.x, h, c.y, tuft).await;
     }
     (layout, special, walled)
+}
+
+/// One of a culture's tree species; a list of one takes no draw.
+fn pick_tree(species: &[Tree], rng: &mut RNG) -> Tree {
+    match species {
+        [one] => *one,
+        _ => *rng.choose(species),
+    }
 }
 
 /// The garden pond: in the middle of the bed, seeded at the middle of the
