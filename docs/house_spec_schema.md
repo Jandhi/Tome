@@ -275,8 +275,10 @@ one (a settlement run prints a note when that happens).
 - `weathering` repaints a limited share of the house's exterior (foundation,
   walls, frame, roof, windows) with each block's weathering ramp: Perlin
   patches everywhere, stronger under windows, at the damp base and by edges;
-  blocks without a ramp keep their look (see docs/plans/house_weathering.md). `light` only reaches a ramp's middle step,
-  `heavy` its last. Off unless pinned while the look is reviewed.
+  blocks without a ramp keep their look (see docs/plans/house_weathering.md). `light` stops at the first
+  level (one step along a ramp of three or more, nothing on a two-step wear
+  ramp such as cobblestone → tuff; moss and bleaching still show); `heavy`
+  reaches every step. Off unless pinned while the look is reviewed.
 - `dormers` (on for medieval unless pinned `false`) asks for gable dormers (a plastered face with a two-high
   window under a small pitched roof) on the eaves of `{ gable: stairs }` and
   `{ gable: double }` roofs, front side first, up to three per eave. A request:

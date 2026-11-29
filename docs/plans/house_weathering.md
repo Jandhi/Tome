@@ -20,8 +20,12 @@ ways:
   - It reads each block back as placed (`Editor::placed_block`), finds its
     material and form, and swaps it for a ramp step in the same form, keeping
     its state: a stair stays a stair facing the same way.
-  - A step without that form is skipped for a lower one. Cracked bricks have
-    no stairs, so roof stairs only change at the darkest level.
+  - A step without that form is skipped for a lower one. For example,
+    stone-brick stairs skip the cracked step (no cracked stairs) and change
+    only from the weathered level up, to tuff-brick stairs.
+  - Only the foundation's edge columns count: the course lies under the
+    whole footprint, and the ground floor sits on its inner cells (indoor
+    floors weathered until a review caught it).
   - Doors (two blocks), signs and shelves are never swapped.
   - Blocks with no ramp (glass, logs, wool trim) are scored but keep their
     look.
@@ -44,6 +48,14 @@ ways:
       `Climate::base_wetness` is arid −0.2, temperate 0, boreal +0.05, water
       +0.1, tropical +0.15. A settlement samples the biome at each house's
       footprint center; `--houses` uses the culture's home climate;
+    - **water nearby:** up to +0.35 at the water's edge, fading as
+      `(1 − d/32)²` to nothing 32 blocks away. It's per block, from
+      `World::water_distance`, a breadth-first distance from every water
+      column, computed on first use and rebuilt after the town's terraform
+      drains water, so a drained town site reads as dry ground. It adds to the
+      base, so it also scales the damp. On the lakeside fixture (seed 3,
+      medieval, heavy) mossy blocks rise from 222 to 272, all of the extra
+      within about 30 blocks of the shore, most of it 8–15 blocks out;
     - its own Perlin noise (±0.45 × noise). It's stretched to run wider than
       tall (`WET_Y_STRETCH`), so dry patches don't become storey-high stripes;
     - **damp:** up to 0.4 at the base, along some stretches of a wall only;
@@ -51,13 +63,17 @@ ways:
       the climate, `1 + 3 × base` (0.4× arid, 1.45× tropical), so an arid
       base barely gets damp;
     - minus up to 0.12 for height up the house, and 0.06 for open sky.
-  - Each boost is under one level's width, so it only tips a cell over where
-    the noise beneath is already raised. Every window gets its drip, but how
-    far it shows depends on that noise.
+  - Drip and edge alone stay under the first threshold, so they only tip a
+    cell over where the noise beneath is already raised: every window gets
+    its drip, but how far it shows depends on that noise. Rising damp in a
+    damp climate or by water can carry a wall's base to the first wet level
+    by itself.
 - **Thresholds are 0.38, 0.6 and 0.75**, giving four levels: clean, worn,
-  weathered, and a rare deep level. Only ramps of four or more steps show the
-  deep level (desert sandstone ends in stripped oak); shorter ramps keep their
-  last step there.
+  weathered, and a rare deep level. Only ramps of four or more steps would
+  show the deep level, and none has one now: shorter ramps keep their last
+  step there. Desert sandstone briefly ended in stripped oak, but that link
+  (birch → oak) also reached birch-framed houses' timber posts, so it was
+  dropped.
 - **Precedence:** wear, wet and dry levels are smoothed separately. At a
   cell, wet wins if the material has a `wetter` chain, then wear, then dry.
   Wet and dry take one step per level, so a two-step chain shows from the
@@ -84,11 +100,6 @@ ways:
   - Seed 7 on the savanna fixture, heavy: medieval walls change about 7% of
     their blocks (cracked piers, moss at the foot); desert walls about 16%
     (worn, some bleached, no moss).
-- **Heat maps:**
-  - wet: cyan, then blue;
-  - wear: orange, red, purple;
-  - dry: light grey, then white;
-  - below the first threshold: green, lime, yellow (by wear).
 - **Measured on `heavy`** in the property test (40 houses per culture): wear
   is about 87% clean, 12% worn and under 1% weathered or deeper.
 - **Levels and ramps.** A two-step wear ramp only takes its weathered step
@@ -100,17 +111,25 @@ ways:
     lower). A middle level between a lower and a higher neighbour is a
     gradient step, not a speck.
   - The skip and despeckle passes alternate until both are stable.
-- **Pattern counts** (`WeatheringStats`: per-level counts, skips, lone cells,
-  blocks changed) per house are in `HouseOutput` and `houses.json`.
+- **Pattern counts** (`WeatheringStats`) per house are in `HouseOutput` and
+  `houses.json`:
+  - cells per wear level;
+  - skips and lone cells, over the wear, wet and dry levels;
+  - blocks changed, bleached and gone damp.
+
   `pipeline_invariants_property_test_weathering` asserts no skips, no lone
   cells, at least 65% clean and at most 15% darkest for every culture.
 - **Heat maps:** `--houses --weathering <level>` also writes
   `<house>_heat_iso_{se,nw}.png`, `<house>_heat_elev_<side>.png` and a
-  `<house>_heat.png` sheet (each real iso view beside its heat view). Every
-  shell block is recoloured by its score:
-  - green, lime and yellow below the first threshold;
-  - orange for worn;
-  - red for the darkest.
+  `<house>_heat.png` sheet (each real iso view beside its heat view); town
+  runs with `--out +closeups` write the same per house. Every shell block is
+  recoloured by the smoothed level the pass applied there, by the same rule
+  it swaps blocks with:
+  - wear: orange, red, purple;
+  - wet: cyan, then blue;
+  - dry: light grey, then white;
+  - clean: green, lime, yellow, by how close its raw wear came to the first
+    threshold.
 
   Glass becomes stained glass of the colour, so windows still read.
 - **How to try it:** the `weathering: none | light | heavy` spec field, and
@@ -213,7 +232,7 @@ steps of about 0.04–0.09, checked by eye on the swatches with
 | `white_concrete` (Japanese plaster) | white_concrete → diorite | .869 → .795 | dE .074. Concrete powder is out: it falls under gravity, which rules it out above windows. |
 | `stone_bricks` (medieval ground storey) | stone_bricks → mossy_stone_bricks → tuff_bricks | .579 → .567 → .505 | The moss step is dE .028 by mean, but shows by its green patches. Tuff bricks read as damp, darkened brick. Cracked bricks are invisible at house scale. |
 | `cobblestone` (base course) | cobblestone → mossy_cobblestone → tuff | .596 → .553 → .531 | Moss block (dE .075) was too loud a green for a foundation. |
-| `smooth_sandstone` (desert) | smooth_sandstone → sandstone → stripped_birch_log → stripped_oak_log | .873 → .842 → .762 → .671 | dE .032, .082, .092. The logs' vertical grain reads as streaks: warmer and darker, the first desert steps that look like staining. Stripped oak is the deep level's heavy grime. No moss: it's dry. Bleaching goes the other way: `drier` → bone_block (.910, dE .079). |
+| `smooth_sandstone` (desert) | smooth_sandstone → sandstone → stripped_birch_log | .873 → .842 → .762 | dE .032, .082. The log's vertical grain reads as streaks: warmer and darker, the first desert step that looks like staining. No moss: it's dry. Bleaching goes the other way: `drier` → bone_block (.910, dE .079). |
 | `polished_blackstone_bricks` (medieval roofs, Japanese stone) | polished_blackstone_bricks → deepslate_tiles → cobbled_deepslate | .295 → .335 → .421 | dE .043, .086. A dark roof weathers lighter and greyer, like sun-bleaching. Both steps have stairs and slabs, so roofs actually change; the old cracked step had neither. |
 | `deepslate_bricks` | deepslate_bricks → cracked_deepslate_bricks | .396 → .373 | Still faint; no palette uses it as a base. |
 | planks, logs, mangrove roofs | none | | Vanilla has no plank between neighbours: oak (.626) to spruce (.471) is dE .155. Japanese houses, mostly wood outside, barely change. |

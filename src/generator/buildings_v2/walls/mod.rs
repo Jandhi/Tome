@@ -28,4 +28,4 @@ pub use segments::{
     segment_cells,
 };
 pub use timber::{TimberPattern, place_frame};
-pub use weathering::{CellScore as WeatheringScore, FREESTANDING_EXPOSURE, THRESHOLDS as WEATHERING_THRESHOLDS, Weathering, WeatheringStats, weather_cells, weather_house};
+pub use weathering::{CellScore as WeatheringScore, Shown as WeatheringShown, FREESTANDING_EXPOSURE, THRESHOLDS as WEATHERING_THRESHOLDS, Weathering, WeatheringStats, weather_cells, weather_house};

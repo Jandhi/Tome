@@ -111,10 +111,11 @@ pub struct HouseOutput {
     /// Candidate per-room NPC standing positions (solo scenes), emitted after
     /// furnishing. The settlement's population pass picks how many to staff.
     pub npc_anchors: Vec<AnchorScene>,
-    /// Pattern counts of the wall weathering (all zero when it's off).
+    /// Pattern counts of the weathering (all zero when it's off).
     pub weathering: WeatheringStats,
-    /// Every weatherable wall cell's score (build-area local, `0..=1`; empty
-    /// when weathering is off), for heat-map renders.
+    /// Every exterior-shell cell's scores and the level applied there
+    /// (build-area local; wear `0..=1`, wetness `-1..=1`; empty when
+    /// weathering is off), for heat-map renders.
     pub weathering_scores: Vec<super::walls::WeatheringScore>,
 }
 
@@ -148,13 +149,20 @@ pub async fn build_house(
     let base_y = place_foundation(&mut ctx.on(&mut seed.stream("foundation")), &footprint, bctx.base_y_override).await;
     // The house's exterior shell, for weathering: every cell the exterior
     // stages place (foundation, wall fill, frame, roof, veranda, openings).
-    // The foundation also levels the ground around the house; only its cells
-    // inside the footprint count.
+    // The foundation also levels the ground around the house and lays its
+    // course under the whole footprint, where the ground floor then sits; only
+    // its cells on the footprint's edge face outside, so only those count.
+    let on_edge = |c: Point2D| {
+        footprint.contains(c)
+            && [Point2D::new(1, 0), Point2D::new(-1, 0), Point2D::new(0, 1), Point2D::new(0, -1)]
+                .iter()
+                .any(|d| !footprint.contains(c + *d))
+    };
     let mut shell: Vec<Point3D> = ctx
         .editor
         .stop_recording()
         .into_iter()
-        .filter(|p| footprint.contains(Point2D::new(p.x, p.z)))
+        .filter(|p| on_edge(Point2D::new(p.x, p.z)))
         .collect();
 
     // Engawa: inset the walled footprint by one on every open-air side and raise

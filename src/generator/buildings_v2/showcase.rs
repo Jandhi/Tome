@@ -741,37 +741,31 @@ pub struct LightStats {
 
 /// What [`render_house_closeups`] wrote: its PNG names and one record per
 /// room view.
-/// Heat-map block for a cell's weathering scores, standing in for `block`
-/// (the block string there), in the order the pass applies them:
-/// - wet past a threshold: cyan, then blue;
-/// - else wear past one: orange worn, red weathered, purple deep;
-/// - else dry past one: light grey, then white (bleached);
-/// - else wear below the first threshold: green, lime, yellow (nearly worn).
+/// Heat-map block for a cell, standing in for `block` (the block string
+/// there): the smoothed level the pass applied there (`Shown`, the same rule
+/// it swaps blocks by):
+/// - wear: orange worn, red weathered, purple deep;
+/// - wet: cyan, then blue;
+/// - dry: light grey, then white (bleached);
+/// - clean: green, lime, yellow by how close its raw wear came to the first
+///   threshold.
 ///
 /// Concrete, except glass, which turns stained glass of the colour (panes keep
 /// their state) so windows still read as windows.
-fn heat_block(wear: f32, wet: f32, block: &str) -> String {
-    let [worn, dark, deep] = super::walls::WEATHERING_THRESHOLDS;
-    let colour = if wet >= dark {
-        "blue"
-    } else if wet >= worn {
-        "cyan"
-    } else if wear >= deep {
-        "purple"
-    } else if wear >= dark {
-        "red"
-    } else if wear >= worn {
-        "orange"
-    } else if -wet >= dark {
-        "white"
-    } else if -wet >= worn {
-        "light_gray"
-    } else if wear < worn / 3.0 {
-        "green"
-    } else if wear < worn * 2.0 / 3.0 {
-        "lime"
-    } else {
-        "yellow"
+fn heat_block(score: &super::walls::WeatheringScore, block: &str) -> String {
+    use super::walls::WeatheringShown as S;
+    let [worn, _, _] = super::walls::WEATHERING_THRESHOLDS;
+    let colour = match score.shown {
+        S::Wear(1) => "orange",
+        S::Wear(2) => "red",
+        S::Wear(_) => "purple",
+        S::Wet(1) => "cyan",
+        S::Wet(_) => "blue",
+        S::Dry(1) => "light_gray",
+        S::Dry(_) => "white",
+        S::Clean if score.wear < worn / 3.0 => "green",
+        S::Clean if score.wear < worn * 2.0 / 3.0 => "lime",
+        S::Clean => "yellow",
     };
     let id = Scene::strip_state(block);
     if id.ends_with("glass_pane") {
@@ -805,7 +799,7 @@ fn render_weathering_heat(
     for c in &house.weathering_scores {
         let p = c.pos + origin;
         let block = scene.block_str(p).unwrap_or("minecraft:stone");
-        heat.insert(p, &heat_block(c.wear, c.wet, block));
+        heat.insert(p, &heat_block(c, block));
     }
     let (Some(real), Some(g)) = (VoxelGrid::from_scene(scene, Some(region)), VoxelGrid::from_scene(&heat, Some(region))) else {
         return Ok(Vec::new());

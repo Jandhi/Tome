@@ -1,8 +1,0 @@
-{
-    "id": "stripped_oak_log",
-    "connections": {},
-    "blocks": {
-        "block": "minecraft:stripped_oak_log",
-        "shelf": "minecraft:oak_shelf"
-    }
-}

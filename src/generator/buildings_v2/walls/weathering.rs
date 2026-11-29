@@ -23,8 +23,13 @@
 //! and open sky above push it dry. Wet levels walk a material's `wetter` chain
 //! (moss), dry levels its `drier` chain (sun-bleaching).
 //!
-//! Each boost is smaller than one level's width, so it only tips a cell over a
-//! threshold where the noise beneath is already raised. Scores are scaled by
+//! Wetness also rises near water: up to +0.35 at the water's edge
+//! (`World::water_distance`), fading to nothing 32 blocks away.
+//!
+//! Drip and edge alone stay under the first threshold, so they only tip a cell
+//! over where the noise beneath is already raised; rising damp in a damp
+//! climate or by water can carry a wall's base to the first wet level by
+//! itself. Scores are scaled by
 //! the house's [`Weathering`] level and cut into [`LEVELS`] levels (wet and dry
 //! separately), and each set is smoothed over the shell's 3D neighbours: no
 //! cell sits more than one level above a neighbour, and a lone peak or pit
@@ -88,6 +93,19 @@ const WET_NOISE: f32 = 0.45;
 /// wider than tall (damp and bleached patches, not storey-high stripes).
 const WET_Y_STRETCH: f64 = 1.6;
 const DRIP_WET_SHARE: f32 = 0.75;
+/// Water nearby: wetness gained at the water's edge, fading to nothing by
+/// `WATER_RANGE` blocks away along a smooth curve (most of it within the
+/// first third). Read from `World::water_distance`, per cell, so the side of
+/// a house facing a river is the damper one.
+const WATER_WET: f32 = 0.35;
+const WATER_RANGE: f32 = 32.0;
+
+/// The water term for a column `d` blocks from the nearest water.
+fn water_wetness(d: u16) -> f32 {
+    let t = (1.0 - d as f32 / WATER_RANGE).clamp(0.0, 1.0);
+    WATER_WET * t * t
+}
+
 /// How strongly the biome's base wetness scales rising damp and the wet share
 /// of drips: `1 + MOISTURE_CLIMATE * base` (arid -0.2 -> 0.4x, tropical
 /// +0.15 -> 1.45x).
@@ -140,9 +158,9 @@ const JITTER: f32 = 0.04;
 pub struct WeatheringStats {
     /// Cells per wear level, clean first.
     pub levels: [u32; LEVELS as usize],
-    /// Neighbouring cells more than one level apart.
+    /// Neighbouring cells more than one level apart (wear, wet and dry levels).
     pub skips: u32,
-    /// Lone peaks or pits (see `is_lone`).
+    /// Lone peaks or pits (see `is_lone`; wear, wet and dry levels).
     pub isolated: u32,
     /// Blocks actually changed (the rest have no ramp, or are clean).
     pub changed: u32,
@@ -157,10 +175,23 @@ pub struct WeatheringStats {
 pub struct CellScore {
     /// Build-area local.
     pub pos: Point3D,
-    /// Wear (`more_worn`) score, `0..=1`.
+    /// Wear (`more_worn`) score, `0..=1`, before levelling and smoothing.
     pub wear: f32,
     /// Wetness, `-1..=1`: above zero towards `wetter`, below towards `drier`.
     pub wet: f32,
+    /// Which smoothed level won at this cell, by the same rule the pass swaps
+    /// blocks with (wet if the material can go damp, then wear, then dry); for
+    /// a block with no ramp at all, by the levels alone.
+    pub shown: Shown,
+}
+
+/// The weathering that won at a cell, and its smoothed level (`1..LEVELS`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    Clean,
+    Wear(u8),
+    Wet(u8),
+    Dry(u8),
 }
 
 /// What the pass did: the pattern counts and every shell cell's scores.
@@ -427,14 +458,15 @@ impl WeatherField {
     /// Wetness at a cell, `-1..=1`: the biome's base, signed noise, rising
     /// damp and drips (wet), height and open sky (dry). `top` is the house's
     /// highest cell.
-    fn wet(&self, p: Point3D, boosts: &Boosts, top: i32, open_sky: bool) -> f32 {
+    fn wet(&self, p: Point3D, boosts: &Boosts, top: i32, open_sky: bool, water: f32) -> f32 {
         let f = WET_FREQ;
         let n = self.noise.get([p.x as f64 * f - 377.0, p.y as f64 * f * WET_Y_STRETCH + 41.0, p.z as f64 * f + 263.0]) as f32;
         let frac = (p.y - self.ground_y) as f32 / ((top - self.ground_y).max(1) as f32);
         // Water from the ground and the sills scales with the climate too: an
         // arid house's base barely gets damp, a jungle house's soaks.
-        let moisture = (1.0 + MOISTURE_CLIMATE * self.base_wet).clamp(0.0, 2.0);
-        let raw = self.base_wet
+        let base = self.base_wet + water;
+        let moisture = (1.0 + MOISTURE_CLIMATE * base).clamp(0.0, 2.0);
+        let raw = base
             + boosts.exposure
             + WET_NOISE * n
             + moisture * (self.damp(p) + DRIP_WET_SHARE * boosts.drip.get(&p).copied().unwrap_or(0.0))
@@ -446,7 +478,7 @@ impl WeatherField {
 
     /// Score every shell cell for wear and wetness, then level and smooth
     /// wear, wet and dry separately: `(wear, wet, dry, scores)`.
-    fn levels(&self, shell: &[Point3D], boosts: &Boosts) -> (Levels, Levels, Levels, Vec<CellScore>) {
+    fn levels(&self, shell: &[Point3D], boosts: &Boosts, water: &dyn Fn(Point3D) -> f32) -> (Levels, Levels, Levels, Vec<CellScore>) {
         let mut cells = shell.to_vec();
         cells.sort_by_key(|p| (p.x, p.y, p.z));
         cells.dedup();
@@ -455,7 +487,12 @@ impl WeatherField {
         let up = Point3D::new(0, 1, 0);
         let scores: Vec<CellScore> = cells
             .iter()
-            .map(|&p| CellScore { pos: p, wear: self.wear(p, boosts), wet: self.wet(p, boosts, top, !set.contains(&(p + up))) })
+            .map(|&p| CellScore {
+                pos: p,
+                wear: self.wear(p, boosts),
+                wet: self.wet(p, boosts, top, !set.contains(&(p + up)), water(p)),
+                shown: Shown::Clean,
+            })
             .collect();
         let cut = |s: f32| THRESHOLDS.iter().filter(|&&t| s >= t).count() as u8;
         let levels = |f: &dyn Fn(&CellScore) -> f32| {
@@ -630,33 +667,44 @@ async fn weather(
         .copied()
         .filter(|&p| editor.placed_block(p).is_some_and(|b| !b.id.is_air()))
         .collect();
-    let (wear, wet, dry, scores) = field.levels(&shell, boosts);
+    let world = editor.world();
+    let water = |p: Point3D| world.water_distance(crate::geometry::Point2D::new(p.x, p.z)).map_or(0.0, water_wetness);
+    let (wear, wet, dry, mut scores) = field.levels(&shell, boosts, &water);
+    // Pattern counts: levels by wear; skips and lone blocks over all three
+    // level sets.
     out.stats = wear.stats();
-    out.scores = scores;
-
-    #[derive(PartialEq)]
-    enum Kind {
-        Wear,
-        Wet,
-        Dry,
+    for s in [wet.stats(), dry.stats()] {
+        out.stats.skips += s.skips;
+        out.stats.isolated += s.isolated;
     }
+
     let mut index = RampIndex::new(materials);
-    for &p in &wear.cells {
+    // `scores` and `wear.cells` are both sorted by position, one per cell.
+    for (score, &p) in scores.iter_mut().zip(&wear.cells) {
+        debug_assert_eq!(score.pos, p);
         let (w, m, d) = (wear.level[&p], wet.level[&p], dry.level[&p]);
         if w == 0 && m == 0 && d == 0 {
             continue;
         }
         let Some(block) = editor.placed_block(p) else { continue };
-        let Some(ramps) = index.lookup(&block.id) else { continue };
+        let ramps = index.lookup(&block.id);
+        let can = |r: fn(&Ramps) -> usize| ramps.as_ref().map_or(true, |x| r(x) > 1);
         // Wet wins where the material can go damp, then wear, then dry.
-        let (ramp, target, kind) = if m > 0 && ramps.wet.len() > 1 {
-            (&ramps.wet, moisture_index(m, ramps.wet.len()), Kind::Wet)
-        } else if w > 0 && ramps.wear.len() > 1 {
-            (&ramps.wear, ramp_index(w, ramps.wear.len()), Kind::Wear)
-        } else if w == 0 && d > 0 && ramps.dry.len() > 1 {
-            (&ramps.dry, moisture_index(d, ramps.dry.len()), Kind::Dry)
+        score.shown = if m > 0 && can(|r| r.wet.len()) {
+            Shown::Wet(m)
+        } else if w > 0 && can(|r| r.wear.len()) {
+            Shown::Wear(w)
+        } else if w == 0 && d > 0 && can(|r| r.dry.len()) {
+            Shown::Dry(d)
         } else {
-            continue;
+            Shown::Clean
+        };
+        let Some(ramps) = ramps else { continue };
+        let (ramp, target) = match score.shown {
+            Shown::Wet(l) => (&ramps.wet, moisture_index(l, ramps.wet.len())),
+            Shown::Wear(l) => (&ramps.wear, ramp_index(l, ramps.wear.len())),
+            Shown::Dry(l) => (&ramps.dry, moisture_index(l, ramps.dry.len())),
+            Shown::Clean => continue,
         };
         // The highest step at or below the level's that has this shape.
         let Some(step) = (1..=target).rev().map(|i| &ramp[i]).find(|m| materials[*m].has_form(&ramps.form)) else {
@@ -668,9 +716,10 @@ async fn weather(
         }
         editor.place_block_forced(&Block { id, state: block.state.clone(), data: block.data.clone() }, p).await;
         out.stats.changed += 1;
-        out.stats.bleached += u32::from(kind == Kind::Dry);
-        out.stats.wetted += u32::from(kind == Kind::Wet);
+        out.stats.bleached += u32::from(matches!(score.shown, Shown::Dry(_)));
+        out.stats.wetted += u32::from(matches!(score.shown, Shown::Wet(_)));
     }
+    out.scores = scores;
     out
 }
 
@@ -718,7 +767,7 @@ mod tests {
     fn none_leaves_walls_clean() {
         let (walls, shell) = wall(12, 2);
         let field = WeatherField::new(Weathering::None, 7, 64, -0.2);
-        let (wear, wet, dry, _) = field.levels(&shell, &Boosts::from_walls(&walls, 7));
+        let (wear, wet, dry, _) = field.levels(&shell, &Boosts::from_walls(&walls, 7), &|_| 0.0);
         for l in [wear, wet, dry] {
             assert_eq!(l.stats().levels[0] as usize, l.cells.len());
         }
@@ -731,7 +780,7 @@ mod tests {
             let (walls, shell) = wall(5 + (seed % 14) as i32, 1 + seed % 2);
             for level in [Weathering::Light, Weathering::Heavy] {
                 let field = WeatherField::new(level, seed, 64, 0.0);
-                let (wear, wet, dry, _) = field.levels(&shell, &Boosts::from_walls(&walls, seed));
+                let (wear, wet, dry, _) = field.levels(&shell, &Boosts::from_walls(&walls, seed), &|_| 0.0);
                 for s in [wear.stats(), wet.stats(), dry.stats()] {
                     assert_eq!(s.skips, 0, "seed {seed} {level:?}: {s:?}");
                     assert_eq!(s.isolated, 0, "seed {seed} {level:?}: {s:?}");
@@ -754,7 +803,7 @@ mod tests {
         let (mut under, mut away) = (0.0f32, 0.0f32);
         for seed in 0..200u32 {
             let (walls, shell) = wall(16, 1);
-            let (_, _, _, scores) = WeatherField::new(Weathering::Heavy, seed, 64, 0.0).levels(&shell, &Boosts::from_walls(&walls, seed));
+            let (_, _, _, scores) = WeatherField::new(Weathering::Heavy, seed, 64, 0.0).levels(&shell, &Boosts::from_walls(&walls, seed), &|_| 0.0);
             let at = |x: i32| scores.iter().find(|c| c.pos.x == x && c.pos.y == 64).unwrap().wear;
             under += at(2);
             away += at(10);
@@ -769,7 +818,7 @@ mod tests {
         let (mut top, mut bottom) = (0.0f32, 0.0f32);
         for seed in 0..200u32 {
             let (walls, shell) = wall(16, 1);
-            let (_, _, _, scores) = WeatherField::new(Weathering::Heavy, seed, 64, 0.0).levels(&shell, &Boosts::from_walls(&walls, seed));
+            let (_, _, _, scores) = WeatherField::new(Weathering::Heavy, seed, 64, 0.0).levels(&shell, &Boosts::from_walls(&walls, seed), &|_| 0.0);
             let row = |y: i32| scores.iter().filter(|c| c.pos.y == y).map(|c| c.wet).sum::<f32>();
             top += row(67);
             bottom += row(64);
@@ -785,7 +834,7 @@ mod tests {
             let (mut wear, mut wet, mut dry) = ([0u32; LEVELS as usize], 0u32, 0u32);
             for seed in 0..200u32 {
                 let (walls, shell) = wall(16, 1);
-                let (w, m, d, _) = WeatherField::new(Weathering::Heavy, seed, 64, base).levels(&shell, &Boosts::from_walls(&walls, seed));
+                let (w, m, d, _) = WeatherField::new(Weathering::Heavy, seed, 64, base).levels(&shell, &Boosts::from_walls(&walls, seed), &|_| 0.0);
                 let (ws, ms, ds) = (w.stats(), m.stats(), d.stats());
                 for k in 0..LEVELS as usize {
                     wear[k] += ws.levels[k];
@@ -799,5 +848,26 @@ mod tests {
         let (trop_wear, trop_wet, trop_dry) = count(0.15);
         assert_eq!(arid_wear, trop_wear);
         assert!(arid_dry > trop_dry && trop_wet > arid_wet, "arid wet {arid_wet} dry {arid_dry}; tropical wet {trop_wet} dry {trop_dry}");
+    }
+
+    #[test]
+    fn water_nearby_wets_and_fades() {
+        assert!((water_wetness(0) - WATER_WET).abs() < 1e-6);
+        assert!(water_wetness(4) > water_wetness(12));
+        assert_eq!(water_wetness(WATER_RANGE as u16), 0.0);
+        assert_eq!(water_wetness(200), 0.0);
+        // The same walls by a river come out wetter than inland, wear unchanged.
+        let (mut inland, mut river) = (0u32, 0u32);
+        for seed in 0..200u32 {
+            let (walls, shell) = wall(16, 1);
+            let field = WeatherField::new(Weathering::Heavy, seed, 64, 0.0);
+            let boosts = Boosts::from_walls(&walls, seed);
+            let (w0, m0, _, _) = field.levels(&shell, &boosts, &|_| 0.0);
+            let (w1, m1, _, _) = field.levels(&shell, &boosts, &|_| water_wetness(2));
+            assert_eq!(w0.stats().levels, w1.stats().levels);
+            inland += m0.stats().levels[1..].iter().sum::<u32>();
+            river += m1.stats().levels[1..].iter().sum::<u32>();
+        }
+        assert!(river > inland, "river {river} vs inland {inland}");
     }
 }

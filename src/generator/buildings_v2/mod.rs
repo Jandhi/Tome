@@ -225,7 +225,8 @@ pub struct BuildingContext {
     pub knee_wall: bool,
     /// Halls and Manors only: a 4-block-high top floor. See `Frame::top_floor_extra`.
     pub tall_top_floor: bool,
-    /// How weathered the wall infill is (see `walls::weathering`). Off by default.
+    /// How weathered the house's exterior shell is (see `walls::weathering`).
+    /// Off by default.
     pub weathering: walls::Weathering,
     /// Base wetness for weathering (`climate::Climate::base_wetness`): the
     /// culture's home climate unless the caller knows the biome the house

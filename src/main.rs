@@ -163,6 +163,13 @@ async fn main() {
             std::process::exit(2);
         }
     };
+    // `--weathering` / `--culture` are read again where a run builds its
+    // options; check them here so a typo fails before anything is generated,
+    // live runs included.
+    if let Err(e) = cli::settlement_weathering().and(cli::settlement_culture().map(|_| ())) {
+        eprintln!("{e:#}");
+        std::process::exit(2);
+    }
     if args.iter().any(|a| a == "--offline") {
         let Some(snapshot_path) = arg_after("--offline", 1) else {
             eprintln!("usage: --offline <terrain.fixture.nbt.gz> [seed]");
