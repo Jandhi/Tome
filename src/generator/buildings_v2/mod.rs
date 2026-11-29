@@ -215,6 +215,8 @@ pub struct BuildingContext {
     pub knee_wall: bool,
     /// Halls and Manors only: a 4-block-high top floor. See `Frame::top_floor_extra`.
     pub tall_top_floor: bool,
+    /// How weathered the wall infill is (see `walls::weathering`). Off by default.
+    pub weathering: walls::Weathering,
     /// Gable dormers on stair- and double-pitch gable roofs. See `roof::dormer`. On by default per `Culture::roof_detail`.
     pub dormers: bool,
     /// Roof outline (eaves, verges, ridge) in the secondary roof material. Default as `dormers`.
@@ -259,6 +261,7 @@ impl BuildingContext {
             engawa: false,
             knee_wall: false,
             tall_top_floor: false,
+            weathering: walls::Weathering::None,
             dormers: culture.roof_detail(),
             roof_trim: culture.roof_detail(),
             base_y_override: None,

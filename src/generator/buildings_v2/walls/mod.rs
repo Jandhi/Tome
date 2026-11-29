@@ -15,6 +15,7 @@ mod infill;
 mod openings;
 mod segments;
 mod timber;
+mod weathering;
 
 pub use infill::{WallInfill, place_wall_infill};
 pub use openings::{
@@ -25,3 +26,4 @@ pub use segments::{
     segment_cells,
 };
 pub use timber::{TimberPattern, place_frame};
+pub use weathering::{Weathering, WeatheringStats, weather_walls};

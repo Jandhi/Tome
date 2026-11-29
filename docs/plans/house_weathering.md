@@ -1,7 +1,44 @@
 # House weathering gradients
 
-Status: phase 1 done (connection fixes, load-time validation, ramps, `--ramps`
-swatch check); phases 2–5 to come (2026-11-28).
+Status (2026-11-28):
+- **Phase 1 done:** connection fixes, load-time validation, ramps, and the
+  `--ramps` swatch check.
+- **Phase 2 built:** walls only, off by default, awaiting a look before it's
+  turned on. The foundation course isn't weathered yet.
+- **Phases 3–5 to come.**
+
+### As built (phase 2)
+
+`walls/weathering.rs` (`weather_walls`) differs from the plan below in these ways:
+
+- **It's a repaint pass, not part of the infill.** Windows are placed after the
+  rooms, long after infill, so the pass runs after `place_windows` and before
+  `place_openings`. It repaints only cells the infill pass actually placed
+  (recorded by the editor), minus anything recorded since: the frame, roof and
+  engawa. It places with `place_block_forced`, because an ordinary placement
+  skips a cell already holding an equally dense block.
+- **Weathering is limited, not a band.**
+  - Rising damp shows only along some stretches of a wall: a second
+    low-frequency noise gates it, so about half of all columns stay dry. The
+    damp line's height also varies (1 to 2.6 rows).
+  - Blobs are sparse, and edge wear alone never reaches the worn level.
+  - Thresholds are 0.38 and 0.68.
+  - Measured across 120 property-test houses on `heavy`: about 81% clean,
+    10% worn, 8.5% darkest. `light` (age 0.6) never reaches the darkest level.
+- **Levels and ramps.** There are always three levels, spread over the ramp:
+  a two-step ramp only takes its weathered step at the top level.
+- **"Lone" cells** are peaks and pits (every neighbour higher, or every one
+  lower). A middle level between a lower and a higher neighbour is a gradient
+  step, not a speck. The skip pass (lowering only) and the despeckle pass
+  alternate until both are stable.
+- **Pattern counts** (`WeatheringStats`) per house are in `HouseOutput` and
+  `houses.json`. `pipeline_invariants_property_test_weathering` asserts no
+  skips, no lone cells, at least 65% clean and at most 15% darkest for every
+  culture.
+- **How to try it:** the `weathering: none | light | heavy` spec field, and
+  `--houses --weathering <level>`. With it off, houses are block-for-block
+  identical to before; this was checked against the base commit for all three
+  cultures.
 
 ## Problem
 

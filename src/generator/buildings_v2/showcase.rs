@@ -124,6 +124,9 @@ pub struct ShowcaseOptions {
     /// Taller top floor on Halls and Manors (see `BuildingContext::tall_top_floor`).
     /// Single-row mode only.
     pub tall_top: bool,
+    /// Wall weathering for every house (`--weathering`); fills an open spec
+    /// field too. `None` leaves it to the spec (off when open).
+    pub weathering: Option<super::walls::Weathering>,
     /// Build every house once per `Variant::ALL`, one row of `count` houses per
     /// variant, so the variants of house `i` line up in a column.
     pub variants: bool,
@@ -399,6 +402,7 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
                     jetty: Some(opts.jetty),
                     knee_wall: Some(variant.knee_wall()),
                     tall_top_floor: Some(variant.tall_top()),
+                    weathering: opts.weathering,
                     ..Default::default()
                 };
                 let prefix = format!("house_{}_{i:02}", variant.tag());
@@ -420,6 +424,9 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
             }
             if opts.tall_top {
                 spec.tall_top_floor.get_or_insert(true);
+            }
+            if let Some(w) = opts.weathering {
+                spec.weathering.get_or_insert(w);
             }
             if let Some(rects) = &opts.rects {
                 spec.footprint.get_or_insert_with(|| rect_specs(rects));
@@ -516,6 +523,9 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
         if opts.rects.is_some() {
             dir_name.push_str("-rects");
         }
+    }
+    if let Some(w) = opts.weathering.filter(|w| *w != super::walls::Weathering::None) {
+        dir_name.push_str(&format!("-weathered-{}", serde_yaml::to_string(&w)?.trim()));
     }
     if let Some(l) = &opts.lighting {
         dir_name.push_str(&format!("-{}", l.tag()));
@@ -688,6 +698,7 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
             "spec": spec_file,
             "renders": renders,
             "rooms": rooms_json,
+            "weathering": house.weathering,
         }));
     }
 

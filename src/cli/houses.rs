@@ -51,6 +51,10 @@ pub async fn run_houses(args: &[String], out: Outputs) -> anyhow::Result<()> {
         jetty: args.iter().any(|a| a == "--jetty"),
         knee_wall: args.iter().any(|a| a == "--knee-wall"),
         tall_top: args.iter().any(|a| a == "--tall-top"),
+        weathering: arg_after("--weathering", 1)
+            .map(|w| serde_yaml::from_str::<crate::generator::buildings_v2::walls::Weathering>(w)
+                .map_err(|_| anyhow::anyhow!("unknown --weathering {w} (none|light|heavy)")))
+            .transpose()?,
         variants: args.iter().any(|a| a == "--variants"),
         live: args.iter().any(|a| a == "--live"),
         px: arg_after("--px", 1).map(str::parse).transpose()?.unwrap_or(16),

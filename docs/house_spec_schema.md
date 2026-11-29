@@ -79,6 +79,7 @@ fits its street. A spec too big for every lot is reported as not built; see
 | `attic` | `true`, `false` | follows `roof` (see below) |
 | `knee_wall` | `true`, `false` | off |
 | `tall_top_floor` | `true`, `false` | off |
+| `weathering` | `none`, `light`, `heavy` | none |
 | `dormers` | `true`, `false` | on for medieval, off otherwise |
 | `roof_trim` | `true`, `false` | on for medieval, off otherwise |
 | `site` | `{ origin: [x, z], front_door }`, mostly written by the generator | where the house stood; `origin` places it in a settlement (see below) |
@@ -271,6 +272,11 @@ one (a settlement run prints a note when that happens).
   other cultures). Also a request: a core too small once inset builds plain.
 - `knee_wall`, `tall_top_floor`: alternative upper-storey proportions, off
   unless pinned.
+- `weathering` repaints a limited share of the wall infill with its material's
+  weathering ramp (patchy rising damp at the base, stains under windows, wear by
+  wall ends and openings, a few larger patches; see
+  docs/plans/house_weathering.md). `light` only reaches a ramp's middle step,
+  `heavy` its last. Off unless pinned while the look is reviewed.
 - `dormers` (on for medieval unless pinned `false`) asks for gable dormers (a plastered face with a two-high
   window under a small pitched roof) on the eaves of `{ gable: stairs }` and
   `{ gable: double }` roofs, front side first, up to three per eave. A request:

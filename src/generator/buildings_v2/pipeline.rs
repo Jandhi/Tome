@@ -41,7 +41,7 @@ use super::rooms::{
 use super::walls::{
     TimberPattern, WallInfill, WallSegments, build_segments, boundary_cell_set,
     place_doors, place_frame, place_openings, place_terrace_doors,
-    place_wall_infill, place_windows, segment_cells,
+    place_wall_infill, place_windows, segment_cells, weather_walls, WeatheringStats,
 };
 
 /// Shared context threaded through every placer stage. Reborrow the fields
@@ -109,6 +109,8 @@ pub struct HouseOutput {
     /// Candidate per-room NPC standing positions (solo scenes), emitted after
     /// furnishing. The settlement's population pass picks how many to staff.
     pub npc_anchors: Vec<AnchorScene>,
+    /// Pattern counts of the wall weathering (all zero when it's off).
+    pub weathering: WeatheringStats,
 }
 
 /// Runs the full per-building pipeline. Caller owns footprint generation and
@@ -197,7 +199,11 @@ pub async fn build_house(
         Culture::Japanese => (WallInfill::TimberPanels, WallInfill::TimberPanels),
         _ => (WallInfill::StoneBase, WallInfill::Solid),
     };
+    ctx.editor.start_recording();
     place_wall_infill(&mut ctx.on(&mut seed.stream("walls.blocks")), &wall_segs, &ground_infill, &upper_infill).await;
+    // The infill cells actually placed (a placement onto a denser block is
+    // skipped and not recorded): the only cells weathering may repaint.
+    let infill_cells: HashSet<Point3D> = ctx.editor.stop_recording().into_iter().collect();
 
     // Resolve the timber pattern now that the frame is known — auto-pick
     // filters out patterns whose studs wouldn't fit the longest wall segment.
@@ -215,11 +221,16 @@ pub async fn build_house(
             .unwrap_or(0);
         TimberPattern::pick(size_class, max_seg_len, &mut seed.stream("timber"))
     });
+    // Cells placed over the infill from here on (frame, roof, veranda) are left
+    // alone when the walls are weathered.
+    ctx.editor.start_recording();
     place_frame(&mut ctx.on(&mut seed.stream("frame.blocks")), &frame, &timber_pattern).await;
+    let mut over_infill: HashSet<Point3D> = ctx.editor.stop_recording().into_iter().collect();
     let roof_detail = RoofDetail { dormers: bctx.dormers, trim: bctx.roof_trim, front: front_door };
     ctx.editor.start_recording();
     let (gable_doorways, roof_heightmaps, dormer_count) = place_roof(&mut ctx.on(&mut seed.stream("roof.blocks")), seed, &frame, roof_style, roof_detail).await;
     let roof_cells = ctx.editor.stop_recording();
+    over_infill.extend(roof_cells.iter().copied());
     if has_attic {
         clear_attic_stair_headroom(ctx, &frame, &floor_plan).await;
     }
@@ -229,7 +240,9 @@ pub async fn build_house(
     // the skirt overlays cleanly; the deck planks overwrite the foundation
     // course in the perimeter ring.
     if let Some(plan) = &engawa_plan {
+        ctx.editor.start_recording();
         engawa::place_engawa(&mut ctx.on(&mut seed.stream("engawa.blocks")), &frame, plan).await;
+        over_infill.extend(ctx.editor.stop_recording());
     }
 
     // Rooms are built before windows so window placement can avoid interior
@@ -270,6 +283,18 @@ pub async fn build_house(
     }
     place_windows(&mut wall_segs, &interior_wall_cells, &mut seed.stream("windows"));
     mark_windows(&mut room_plan, &wall_segs);
+    // Weathering needs the windows (for drip stains) and runs before the
+    // openings are cut, so anything an opening places wins.
+    let weathering = weather_walls(
+        &mut ctx.on(&mut seed.stream("weathering")),
+        &wall_segs,
+        &ground_infill,
+        &upper_infill,
+        bctx.weathering,
+        &infill_cells,
+        &over_infill,
+    )
+    .await;
     place_openings(&mut ctx.on(&mut seed.stream("curtains")), &wall_segs, window_fill, bctx.culture).await;
 
     // Reconcile doors with terrain: run parallel stair ramps along the wall
@@ -366,6 +391,7 @@ pub async fn build_house(
         size_class,
         timber_pattern,
         npc_anchors,
+        weathering,
     })
 }
 

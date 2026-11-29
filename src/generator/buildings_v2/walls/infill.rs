@@ -77,6 +77,30 @@ fn beam_indices(len: usize) -> Vec<usize> {
 }
 
 impl WallInfill {
+    /// The palette role each infill cell `(idx, ry)` of a wall of `len` cells
+    /// is filled with, `None` for cells that keep their look when weathered
+    /// (the timber beams and baseboard of `TimberPanels`). Mirrors
+    /// `fill_segment`.
+    pub(super) fn cell_roles(&self, seg: &WallSegment, len: usize) -> Box<dyn Fn(usize, u32) -> Option<MaterialRole>> {
+        match self {
+            WallInfill::Solid => Box::new(|_, _| Some(MaterialRole::PrimaryWall)),
+            WallInfill::StoneBase => Box::new(|_, ry| {
+                Some(if ry == 0 { MaterialRole::SecondaryStone } else { MaterialRole::PrimaryStone })
+            }),
+            WallInfill::TimberPanels => {
+                let beams: crate::util::HashSet<usize> = beam_indices(len).into_iter().collect();
+                let baseboard = seg.floor == 0;
+                Box::new(move |idx, ry| {
+                    if (ry == 0 && baseboard) || beams.contains(&idx) {
+                        None
+                    } else {
+                        Some(MaterialRole::PrimaryWall)
+                    }
+                })
+            }
+        }
+    }
+
     async fn fill_segment(
         &self,
         editor: &Editor,
