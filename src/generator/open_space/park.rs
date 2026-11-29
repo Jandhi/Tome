@@ -18,14 +18,13 @@
 //! scaffolding (interior / perimeter / seat) and finish with benches against the
 //! buildings and lantern posts on the ring.
 
-use std::collections::VecDeque;
 
 use crate::util::{HashMap, HashSet};
 
 use crate::editor::Editor;
 use crate::generator::npc::DialogueVolume;
 use crate::generator::population::{yaw_toward, AnchorScene, Occupant, SlotRole};
-use crate::generator::terrain::{clear_stranded_plants, generate_tree_feature, Tree};
+use crate::generator::terrain::{carve_pond, clear_stranded_plants, generate_tree_feature, Pond, PondSize, Tree};
 use crate::geometry::{Point2D, Point3D, CARDINALS_2D};
 use crate::minecraft::Biome;
 use crate::noise::RNG;
@@ -34,6 +33,7 @@ use super::props::{
     chebyshev, edge_depth, flatten_blend, inward_dir, is_building, is_path, lay_soil,
     lay_soil_patch, place_bench, place_lantern_post, put, put_forced,
 };
+use super::set_pieces::{self, Kit};
 use super::theme::{Theme, CHERRY_CHANCE};
 use super::Region;
 
@@ -346,7 +346,7 @@ pub async fn furnish_park(
             // Desert style grows the wooded park as jungle, whatever the biome.
             scatter_trees(editor, &interior, &mut used, rng, (region.area / 14).max(1), 4, theme)
                 .await;
-            small_pond(editor, &cells, &interior, &mut used).await;
+            park_pond(editor, &cells, &interior, &mut used, PondSize { min_cells: 9, max_cells: 9 }, rng).await;
             dapple_plants(editor, &interior, &mut used, rng, 22, &WILD_PLANTS).await;
         }
         ParkType::Flower => {
@@ -510,10 +510,11 @@ async fn furnish_pond(
     theme: &Theme,
 ) {
     let max_cells = (region.area / 3).clamp(9, 60);
-    let water = carve_pond(editor, cells, interior, used, max_cells).await;
-    for &(c, h0) in &water {
-        if rng.percent(30) {
-            put(editor, c.x, h0, c.y, "minecraft:lily_pad").await;
+    if let Some(pond) = park_pond(editor, cells, interior, used, PondSize { min_cells: 9, max_cells }, rng).await {
+        for &c in &pond.cells {
+            if rng.percent(30) {
+                put(editor, c.x, pond.surface, c.y, "minecraft:lily_pad").await;
+            }
         }
     }
     scatter_trees(editor, interior, used, rng, (region.area / 25).max(1), 4, theme).await;
@@ -548,7 +549,7 @@ async fn furnish_lawn(
                 lay_soil_patch(editor, centre, h).await;
                 let _ = generate_tree_feature(tree, editor, Point3D::new(centre.x, h, centre.y), rng).await;
             } else {
-                place_monument(editor, centre, h, theme).await;
+                centrepiece(editor, "lantern_monument", centre, h, theme).await;
             }
             used.insert(centre);
             for d in CARDINALS_2D {
@@ -667,7 +668,7 @@ async fn furnish_fountain(
     // Build the largest fountain that fits (5×5), else a plain monument.
     if square_fits(cells, used, centre, 2) {
         let r = 2;
-        build_fountain(editor, centre, h, r, theme).await;
+        centrepiece(editor, "lantern_basin", centre, h, theme).await;
         for dx in -r..=r {
             for dz in -r..=r {
                 used.insert(Point2D::new(centre.x + dx, centre.y + dz));
@@ -688,7 +689,7 @@ async fn furnish_fountain(
             }
         }
     } else {
-        place_monument(editor, centre, h, theme).await;
+        centrepiece(editor, "lantern_monument", centre, h, theme).await;
         used.insert(centre);
         for d in CARDINALS_2D {
             used.insert(centre + d);
@@ -921,24 +922,6 @@ fn square_fits(cells: &HashSet<Point2D>, used: &HashSet<Point2D>, c: Point2D, r:
     })
 }
 
-/// A walled fountain pool of half-width `r` with a central lantern pillar. Every
-/// water cell is ringed by the wall or the pillar, so the pool can't spill.
-async fn build_fountain(editor: &Editor, c: Point2D, h: i32, r: i32, theme: &Theme) {
-    for dx in -r..=r {
-        for dz in -r..=r {
-            let (x, z) = (c.x + dx, c.y + dz);
-            let cheb = dx.abs().max(dz.abs());
-            if cheb == r {
-                put(editor, x, h, z, theme.wall).await;
-            } else if dx == 0 && dz == 0 {
-                put(editor, x, h, z, theme.stone).await;
-                put(editor, x, h + 1, z, "minecraft:lantern").await;
-            } else {
-                put_forced(editor, x, h, z, "minecraft:water").await;
-            }
-        }
-    }
-}
 
 /// Scatter up to `target` trees over `interior`, keeping at least `min_gap`
 /// Chebyshev distance between trunks. Species come from [`park_tree`]: jungle
@@ -1030,130 +1013,31 @@ async fn scatter_tall_flowers(
     }
 }
 
-/// A small pond on the first flat 3×3 interior spot (forced so it sinks in).
-async fn small_pond(
+
+
+/// A pond on the park's free interior (see [`carve_pond`]), seeded at the
+/// first interior cell that grows one big enough; its cells become used.
+async fn park_pond(
     editor: &Editor,
     cells: &HashSet<Point2D>,
     interior: &[Point2D],
     used: &mut HashSet<Point2D>,
-) {
-    let world = editor.world();
-    for &c in interior {
-        if used.contains(&c) {
-            continue;
-        }
-        let Some(h0) = world.get_ocean_floor_height_at(c) else { continue; };
-        let flat = (-1..=1).all(|dx| {
-            (-1..=1).all(|dz| {
-                let p = Point2D::new(c.x + dx, c.y + dz);
-                cells.contains(&p)
-                    && !used.contains(&p)
-                    && world.get_ocean_floor_height_at(p) == Some(h0)
-            })
-        });
-        if !flat {
-            continue;
-        }
-        // Contained: every cell bordering the 3×3 basin must be solid at the
-        // water level (height >= h0), or the pond would spill out that side.
-        let contained = (-1..=1).all(|dx| {
-            (-1..=1).all(|dz| {
-                let p = Point2D::new(c.x + dx, c.y + dz);
-                CARDINALS_2D.iter().all(|d| {
-                    let n = p + *d;
-                    let inside = (n.x - c.x).abs() <= 1 && (n.y - c.y).abs() <= 1;
-                    inside || world.get_ocean_floor_height_at(n).is_some_and(|hn| hn >= h0)
-                })
-            })
-        });
-        if !contained {
-            continue;
-        }
-        for dx in -1..=1 {
-            for dz in -1..=1 {
-                let p = Point2D::new(c.x + dx, c.y + dz);
-                put_forced(editor, p.x, h0 - 1, p.y, "minecraft:water").await;
-                used.insert(p);
-            }
-        }
-        return;
-    }
+    size: PondSize,
+    rng: &mut RNG,
+) -> Option<Pond> {
+    let salt = rng.next_i64() as u32;
+    let free = |c: Point2D| cells.contains(&c) && !used.contains(&c);
+    let pond = carve_pond(editor, interior, &free, size, None, salt).await?;
+    used.extend(pond.cells.iter().copied());
+    Some(pond)
 }
 
-/// Carve a pond by flood-filling flat, same-height cells out from a seed (up to
-/// `max_cells`). Returns the water cells with their original surface height so
-/// the caller can float lily pads. Water sits one block below the old surface.
-async fn carve_pond(
-    editor: &Editor,
-    cells: &HashSet<Point2D>,
-    interior: &[Point2D],
-    used: &mut HashSet<Point2D>,
-    max_cells: usize,
-) -> Vec<(Point2D, i32)> {
-    let world = editor.world();
-    // Seed on the first flat 3×3 interior spot.
-    let Some(&seed) = interior.iter().find(|&&c| {
-        if used.contains(&c) {
-            return false;
-        }
-        let Some(h0) = world.get_ocean_floor_height_at(c) else {
-            return false;
-        };
-        (-1..=1).all(|dx| {
-            (-1..=1).all(|dz| {
-                let p = Point2D::new(c.x + dx, c.y + dz);
-                cells.contains(&p)
-                    && !used.contains(&p)
-                    && world.get_ocean_floor_height_at(p) == Some(h0)
-            })
-        })
-    }) else {
-        return Vec::new();
-    };
 
-    let Some(h0) = world.get_ocean_floor_height_at(seed) else {
-        return Vec::new();
-    };
-    let mut pond: Vec<(Point2D, i32)> = Vec::new();
-    let mut queue: VecDeque<Point2D> = VecDeque::new();
-    let mut seen: HashSet<Point2D> = HashSet::default();
-    queue.push_back(seed);
-    seen.insert(seed);
-    while let Some(c) = queue.pop_front() {
-        if pond.len() >= max_cells {
-            break;
-        }
-        if !cells.contains(&c) || used.contains(&c) || world.get_ocean_floor_height_at(c) != Some(h0) {
-            continue;
-        }
-        // Only fill where every side is walled by solid terrain (>= h0) or more
-        // same-height pond water, so the pool can't spill downhill. Leak-prone
-        // fringe cells stay dry and become the shore.
-        let contained = CARDINALS_2D
-            .iter()
-            .all(|d| world.get_ocean_floor_height_at(c + *d).is_some_and(|hn| hn >= h0));
-        if !contained {
-            continue;
-        }
-        put_forced(editor, c.x, h0 - 1, c.y, "minecraft:water").await;
-        used.insert(c);
-        pond.push((c, h0));
-        for d in CARDINALS_2D {
-            let n = c + d;
-            if seen.insert(n) {
-                queue.push_back(n);
-            }
-        }
-    }
-    pond
-}
-
-/// A small stone monument: plinth, pillar, and a lantern on top.
-async fn place_monument(editor: &Editor, c: Point2D, h: i32, theme: &Theme) {
-    put(editor, c.x, h, c.y, theme.stone).await;
-    put(editor, c.x, h + 1, c.y, theme.stone_accent).await;
-    put(editor, c.x, h + 2, c.y, theme.wall).await;
-    put(editor, c.x, h + 3, c.y, "minecraft:lantern").await;
+/// Build set piece `name` at `c` from the theme alone. These pieces draw
+/// nothing from `rng`, so a throwaway one keeps the town stream untouched.
+async fn centrepiece(editor: &Editor, name: &str, c: Point2D, h: i32, theme: &Theme) {
+    let mut rng = RNG::new(0);
+    set_pieces::build(editor, name, c, h, Point2D::new(0, -1), &Kit::from_theme(theme), &mut rng).await;
 }
 
 /// A grave: a podzol/coarse-dirt plot topped with a headstone in one of four
