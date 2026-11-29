@@ -166,7 +166,10 @@ async fn main() {
     // `--weathering` / `--culture` are read again where a run builds its
     // options; check them here so a typo fails before anything is generated,
     // live runs included.
-    if let Err(e) = cli::settlement_weathering().and(cli::settlement_culture().map(|_| ())) {
+    if let Err(e) = cli::settlement_weathering()
+        .and(cli::settlement_culture().map(|_| ()))
+        .and(cli::settlement_vibes().map(|_| ()))
+    {
         eprintln!("{e:#}");
         std::process::exit(2);
     }

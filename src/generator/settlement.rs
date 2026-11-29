@@ -490,6 +490,9 @@ pub struct SettlementOptions {
     /// Weathering for every house (`--weathering`); a `--spec` house that
     /// pins its own keeps it. Heavy by default (`--weathering none` turns it off).
     pub weathering: crate::generator::buildings_v2::walls::Weathering,
+    /// District vibes in district order (`--vibes`, cycled), in place of the
+    /// rolled ones. `None` rolls them.
+    pub vibes: Option<Vec<String>>,
 }
 
 pub async fn generate_settlement(
@@ -1391,6 +1394,44 @@ pub async fn generate_settlement_with(
     // Every town house as placed, for handing out gardens afterwards.
     let lot_ring: Vec<crate::generator::city_houses::plots::Ring> =
         sub_blocks.iter().map(|l| ring_map.ring_of(l)).collect();
+    // District vibes (`districts::vibe`, data/district_vibes.yaml): what kind
+    // of place each urban district is, which sets its houses' sizes and
+    // condition. Each district rolls on its own stream, weighted by the ring
+    // most of its lots lie in.
+    let vibe_data = crate::generator::districts::VibeData::load().expect("data/district_vibes.yaml");
+    let decay_noise = crate::generator::districts::decay_noise(seed.0);
+    let district_vibe: HashMap<crate::generator::districts::DistrictID, String> = {
+        use crate::generator::city_houses::plots::Ring;
+        let mut rings: HashMap<crate::generator::districts::DistrictID, [usize; 3]> = HashMap::default();
+        for (lot, ring) in lot_ring.iter().enumerate() {
+            if let Some(id) = block_district[lot_block[lot]] {
+                let k = match ring { Ring::Core => 0, Ring::Middle => 1, Ring::Outer => 2 };
+                rings.entry(id).or_insert([0; 3])[k] += 1;
+            }
+        }
+        let mut ids: Vec<_> = rings.keys().copied().collect();
+        ids.sort_by_key(|id| id.0);
+        ids.into_iter()
+            .enumerate()
+            .map(|(k, id)| {
+                if let Some(pinned) = options.vibes.as_ref().filter(|v| !v.is_empty()) {
+                    return (id, pinned[k % pinned.len()].clone());
+                }
+                let c = rings[&id];
+                let ring = if c[0] >= c[1] && c[0] >= c[2] { Ring::Core } else if c[1] >= c[2] { Ring::Middle } else { Ring::Outer };
+                let mut vrng = RNG::from_seed_and_string(seed, &format!("district_vibe_{}", id.0));
+                (id, vibe_data.pick(ring, &mut vrng).to_string())
+            })
+            .collect()
+    };
+    {
+        let mut v: Vec<(String, String)> = district_vibe.iter().map(|(id, n)| (format!("district {}", id.0), n.clone())).collect();
+        v.sort();
+        println!("District vibes: {v:?}");
+        report.district_vibes = v;
+    }
+    let lot_vibe = |lot: usize| block_district[lot_block[lot]].and_then(|id| district_vibe.get(&id)).map(String::as_str);
+    let mut condition_counts: HashMap<String, usize> = HashMap::default();
     let mut placed_houses: Vec<crate::generator::city_houses::plots::PlacedHouse> = Vec::new();
     // Each placed house's palette, by `placed_houses` index: its garden builds from it.
     let mut house_palettes: Vec<crate::generator::materials::Palette> = Vec::new();
@@ -1494,24 +1535,20 @@ pub async fn generate_settlement_with(
             // pool until the cap is reached. Other tiers — and other lots —
             // stay House+Hall. Alley never hosts Manors.
             let is_manor_lot = manor_lots.contains(&lot_idx) && manors_placed < MANOR_CAP;
-            let arterial_pool: &[SizeClass] = if is_manor_lot && manor_tier_idx == 0 {
-                &[SizeClass::Manor]
-            } else {
-                &[SizeClass::House, SizeClass::Hall]
+            // The district's vibe weights the sizes (cottages where it asks
+            // for them); manor pools stay as they are.
+            let pool_for = |manor: bool| {
+                let base: &[SizeClass] = if manor { &[SizeClass::Manor] } else { &[SizeClass::House, SizeClass::Hall] };
+                vibe_data.size_pool(lot_vibe(lot_idx), base)
             };
-            let collector_pool: &[SizeClass] = if is_manor_lot && manor_tier_idx == 1 {
-                &[SizeClass::Manor]
-            } else {
-                &[SizeClass::House, SizeClass::Hall]
-            };
-            let tiers_local: [(&HashSet<Point2D>, &[SizeClass]); 3] = [
-                (&arterial_band, arterial_pool),
-                (&collector_band, collector_pool),
-                (&alley_band, &[SizeClass::House, SizeClass::Hall]),
+            let tiers_local: [(&HashSet<Point2D>, Vec<(SizeClass, f32)>); 3] = [
+                (&arterial_band, pool_for(is_manor_lot && manor_tier_idx == 0)),
+                (&collector_band, pool_for(is_manor_lot && manor_tier_idx == 1)),
+                (&alley_band, pool_for(false)),
             ];
 
             'tier_loop: for (ti, (band, pool)) in tiers_local.iter().enumerate() {
-                let min_front = pool.iter().map(|s| *s.front_width_range().start()).min().unwrap_or(0);
+                let min_front = pool.iter().map(|(s, _)| *s.front_width_range().start()).min().unwrap_or(0);
                 for (fi, frontage) in frontage_from_roads(lot, band).into_iter().enumerate() {
                     // Pass one: only a frontage anchored specs chose, each tried
                     // once at its cursor, in order along the frontage.
@@ -1604,7 +1641,7 @@ pub async fn generate_settlement_with(
                         let size_class = match (manor_here, spec.as_ref().and_then(|s| s.size)) {
                             (Some(_), _) => SizeClass::Manor,
                             (None, Some(s)) => s,
-                            (None, None) => *house_seed.stream("size").choose(pool),
+                            (None, None) => *house_seed.stream("size").choose_weighted_vec(pool),
                         };
                         // A seated footprint's bounds: (width along the road,
                         // depth). They stand in for the core rect below: the
@@ -1815,6 +1852,17 @@ pub async fn generate_settlement_with(
                         if let Some(biome) = editor.world().get_surface_biome_at(centre) {
                             bctx.wetness = crate::generator::buildings_v2::climate::Climate::from_biome(&biome).base_wetness();
                         }
+                        // Its condition from its district's vibe (a spec that pins
+                        // one keeps it). A manor is never a ruin: its family still
+                        // holds it, however run down.
+                        if spec.as_ref().map_or(true, |s| s.condition.is_none()) {
+                            use crate::generator::buildings_v2::condition::Condition;
+                            let mut c = vibe_data.roll_condition(lot_vibe(lot_idx), &decay_noise, centre, &mut house_seed.stream("condition.roll"));
+                            if size_class == SizeClass::Manor && c == Condition::Ruin {
+                                c = Condition::Decrepit;
+                            }
+                            bctx.condition = c;
+                        }
                         let owner = next_owner;
                         next_owner += 1;
                         editor.set_owner(options.closeups.then_some(owner));
@@ -1886,14 +1934,21 @@ pub async fn generate_settlement_with(
                                 // Scale capacity so houses feel lived-in, floored at 1.
                                 let population =
                                     ((beds as f32 * POPULATION_PER_BED).round() as usize).max(1);
-                                town_anchors.push(crate::generator::population::HouseAnchors {
-                                    scenes: std::mem::take(&mut output.npc_anchors),
-                                    population,
-                                    wealth: crate::generator::population::Wealth::from_size_class(size_class),
-                                    pos: output.footprint.bounds().midpoint(),
-                                    family_color,
-                                    banner_blazon,
-                                });
+                                // Nobody lives in a ruin; a decrepit house's household
+                                // is a tier poorer than its size says.
+                                use crate::generator::buildings_v2::condition::Condition;
+                                *condition_counts.entry(output.condition.label().to_string()).or_insert(0) += 1;
+                                if output.condition != Condition::Ruin {
+                                    let wealth = crate::generator::population::Wealth::from_size_class(size_class);
+                                    town_anchors.push(crate::generator::population::HouseAnchors {
+                                        scenes: std::mem::take(&mut output.npc_anchors),
+                                        population,
+                                        wealth: if output.condition == Condition::Decrepit { wealth.poorer() } else { wealth },
+                                        pos: output.footprint.bounds().midpoint(),
+                                        family_color,
+                                        banner_blazon,
+                                    });
+                                }
                                 // Mark every rect in the footprint (core + wings)
                                 // as used so subsequent placements on this lot
                                 // can't overlap the wing cells.
@@ -1934,6 +1989,7 @@ pub async fn generate_settlement_with(
                                         has_plot,
                                         ramp_cells,
                                         entrances,
+                                        overgrown: output.condition == crate::generator::buildings_v2::condition::Condition::Ruin,
                                     });
                                     house_palettes.push(palette.clone());
                                 }
@@ -2002,6 +2058,7 @@ pub async fn generate_settlement_with(
     report.buildings_total = total_buildings;
     report.lots = sub_blocks.len();
     report.buildings_by_size = sorted_counts(&size_counts);
+    report.buildings_by_condition = sorted_counts(&condition_counts);
     report.buildings_by_roof = sorted_counts(&roof_counts);
     report.lap(&mut stage_t, "buildings");
     {
@@ -2198,7 +2255,9 @@ pub async fn generate_settlement_with(
                 let area = area(g);
                 let kit = crate::generator::open_space::GardenKit::with_palette(&house_palettes[g.house], &data.materials, &theme);
                 let (_, _, walled, wall_cells) = crate::generator::open_space::furnish_garden(
-                    &*editor, i, &g.cells, g.building, g.into, &g.gates, &g.doors, &owners, &fences, &theme, &garden_style, &kit, None, walled_by[i], &walls, &mut garden_rng,
+                    &*editor, i, &g.cells, g.building, g.into, &g.gates, &g.doors, &owners, &fences, &theme, &garden_style, &kit,
+                    placed_houses[g.house].overgrown.then_some(crate::generator::open_space::GardenLayout::Overgrown),
+                    walled_by[i], &walls, &mut garden_rng,
                 ).await;
                 // A garden wall weathers like the houses: same level, wetness
                 // from the biome it stands in. Its own seeded stream, so the

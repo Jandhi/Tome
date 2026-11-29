@@ -15,6 +15,8 @@ mod parcel_painter;
 mod gate;
 mod paint_palette;
 pub mod subdivide;
+mod vibe;
+pub use vibe::{decay_noise, VibeData};
 
 pub use parcel::Parcel;
 pub use parcel::ParcelID;
