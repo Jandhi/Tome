@@ -1,7 +1,8 @@
 # Building conditions
 
-Status (2026-11-29): being built on `claude/building-conditions-249397`,
-stacked on the weathering PR (#59).
+Status (2026-11-29): built on `claude/building-conditions-249397`, stacked
+on the weathering PR (#59). Code: `buildings_v2/condition/` (`decrepit.rs`,
+`ruin.rs`, `overgrowth.rs`); rates in `data/conditions.yaml`.
 
 A house is built in one of four conditions:
 
@@ -33,6 +34,9 @@ anchors stay. Every choice draws from the house's own `condition` stream.
   axes: valleys and hips). The whole roof column goes, so the hole shows
   sky. Never over a stair, the air above a stair, a bed or an attic ladder,
   never in gable walls.
+- **Worn shapes:** half the roof columns next to a hole, and a few along the
+  eaves, wear down one shape (`decay_shape`): a full block becomes stairs
+  (its back up the slope), stairs a slab on the same half, a slab goes.
 - **Windows:** about a third of glass panes gone (a whole window or a single
   pane); about one glass window in four gets an open shutter, a trapdoor on
   the outside face beside it.
@@ -59,10 +63,20 @@ The pass works on every block the house placed (an editor log around
    tilt`, `n` low-frequency 2D noise in `0..1`. Every house block above the
    cut goes. The tilt deepens the cut towards one side so the house reads as
    falling one way.
+   **Erosion by material:** each block's own cut sits higher by `3 × (1 −
+   erosion)` blocks, `erosion` its material group's rate (the group is the
+   material's folder under `data/materials/`; `data/conditions.yaml`: wood
+   1.0, plaster and wool 0.7, stone 0.25). So timber frames and plank walls
+   go first and a stone ground storey stands longest. The roof is the
+   exception: it falls with its rotting timbers whatever its tiles are made
+   of, so its cells take no hardness and their cut drops a further `0.4 ×
+   severity × height`.
 2. **Silhouette.** Wall columns get a small bonus over interior ones, frame
    posts and corners a large one, so posts and gable peaks stand up. The
    cut map is smoothed (no lone 1-wide spike or pit, posts excepted), then
-   finer 3D noise takes 1–2 block bites just under the cut.
+   finer 3D noise takes 1–2 block bites just under the cut. Half the roof
+   blocks left on the cut's rim, and a fifth of the others, wear down one
+   shape (block to stairs to slab to gone), so broken edges step down.
 3. **Wall cuts**, per wall segment (lowering that wall's columns' cut):
    - V or U notches from the top, likeliest over windows and doors and
      mid-run between posts;
@@ -88,9 +102,10 @@ The pass works on every block the house placed (an editor log around
 Ruins skip the exterior props and have no NPC anchors. Their checks
 (`check_ruin`): no floating blocks, nothing outside the plot.
 
-A ruin's town plot (only a pinned spec puts one in a town for now) is
-gardened overgrown: fences and paths kept, beds, features and furniture
-replaced by grass, ferns and bushes.
+**Not yet:** a ruin's town plot (only a pinned spec puts one in a town for
+now) should be gardened overgrown: fences and paths kept, beds, features and
+furniture replaced by grass, ferns and bushes. It is gardened as usual
+today; it comes with the town roll by district wealth.
 
 ## Verification
 

@@ -15,10 +15,14 @@ use crate::noise::RNG;
 use crate::util::{HashMap, HashSet};
 
 use super::overgrowth;
-use super::{is_air, wetness, DamageStats, HouseParts};
+use super::{is_air, wetness, DamageStats, HouseParts, Materials};
 use crate::generator::buildings_v2::pipeline::BuildCtx;
 use crate::generator::buildings_v2::walls::{segment_cells, OpeningKind, WeatheringScore};
 
+/// Chance (in 100) a roof column next to a hole, and an eave column, is
+/// worn down a shape.
+const HOLE_EDGE_DECAY: i32 = 50;
+const EAVE_DECAY: i32 = 8;
 /// Most roof holes a house gets, and roof columns per extra hole.
 const MAX_ROOF_HOLES: usize = 4;
 const COLUMNS_PER_HOLE: usize = 60;
@@ -31,9 +35,11 @@ pub async fn damage(ctx: &mut BuildCtx<'_>, parts: &HouseParts<'_>, scores: &[We
     let rng: &mut RNG = &mut *ctx.rng;
     let keep_out = parts.keep_out_columns(editor);
 
-    let (holes, blocks) = roof_holes(editor, parts, &keep_out, rng).await;
+    let tops = roof_tops(editor, parts.roof_cells);
+    let (holes, blocks, hole_cols) = roof_holes(editor, parts, &keep_out, rng).await;
     stats.roof_holes = holes;
     stats.roof_blocks = blocks;
+    stats.decayed = worn_roof(editor, parts, &tops, &hole_cols, &keep_out, &Materials::new(&ctx.data.materials), rng).await;
     let (panes, shutter_windows) = broken_windows(editor, parts, rng).await;
     stats.panes_broken = panes;
     let trapdoor = ctx.palette.get_block(MaterialRole::PrimaryWood, &BlockForm::Trapdoor, &ctx.data.materials, rng).cloned();
@@ -65,11 +71,12 @@ pub(super) fn roof_tops(editor: &Editor, roof_cells: &[Point3D]) -> HashMap<Poin
 /// so it shows sky. Weighted towards the eaves (low columns) and joints
 /// (lower than a neighbour on both axes: valleys and hips). Never over a
 /// wall (gables), a kept-out column, a chimney, or under something standing
-/// on the roof (a terrace's furniture). Returns (holes, blocks removed).
-async fn roof_holes(editor: &Editor, parts: &HouseParts<'_>, keep_out: &HashSet<Point2D>, rng: &mut RNG) -> (u32, u32) {
+/// on the roof (a terrace's furniture). Returns (holes, blocks removed, the
+/// hole columns).
+async fn roof_holes(editor: &Editor, parts: &HouseParts<'_>, keep_out: &HashSet<Point2D>, rng: &mut RNG) -> (u32, u32, HashSet<Point2D>) {
     let tops = roof_tops(editor, parts.roof_cells);
     if tops.is_empty() {
-        return (0, 0);
+        return (0, 0, HashSet::default());
     }
     let walls = parts.wall_columns();
     let (lo, hi) = tops.values().fold((i32::MAX, i32::MIN), |(a, b), &t| (a.min(t), b.max(t)));
@@ -136,7 +143,46 @@ async fn roof_holes(editor: &Editor, parts: &HouseParts<'_>, keep_out: &HashSet<
         }
         holes += 1;
     }
-    (holes, removed)
+    (holes, removed, taken)
+}
+
+/// Roof surface worn down a shape (block to stairs, stairs to slab, slab
+/// gone): around every hole (half of the columns next to it) and here and
+/// there along the eaves. Kept-out columns stay whole. Returns how many.
+async fn worn_roof(
+    editor: &Editor,
+    parts: &HouseParts<'_>,
+    tops: &HashMap<Point2D, i32>,
+    holes: &HashSet<Point2D>,
+    keep_out: &HashSet<Point2D>,
+    materials: &Materials<'_>,
+    rng: &mut RNG,
+) -> u32 {
+    let walls = parts.wall_columns();
+    let lo = tops.values().copied().min().unwrap_or(0);
+    let mut cols: Vec<Point2D> = tops.keys().copied().collect();
+    cols.sort_by_key(|c| (c.x, c.y));
+    let mut n = 0;
+    for c in cols {
+        if holes.contains(&c) || keep_out.contains(&c) || walls.contains(&c) {
+            continue;
+        }
+        let by_hole = holes.iter().any(|h| (h.x - c.x).abs().max((h.y - c.y).abs()) == 1);
+        let chance = if by_hole { HOLE_EDGE_DECAY } else if tops[&c] == lo { EAVE_DECAY } else { 0 };
+        if rng.rand_i32(100) >= chance {
+            continue;
+        }
+        let p = Point3D::new(c.x, tops[&c], c.y);
+        let Some(block) = editor.placed_block(p) else { continue };
+        let worn = super::decay_shape(&block, materials, super::ruin::uphill(tops, p), rng);
+        if worn.as_ref() == Some(&block) {
+            continue;
+        }
+        let air = Block::from_id("minecraft:air".into());
+        editor.place_block_forced(worn.as_ref().unwrap_or(&air), p).await;
+        n += 1;
+    }
+    n
 }
 
 /// Break some glass windows: a window in five loses every pane, three in ten

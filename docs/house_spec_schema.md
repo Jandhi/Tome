@@ -80,6 +80,7 @@ fits its street. A spec too big for every lot is reported as not built; see
 | `knee_wall` | `true`, `false` | off |
 | `tall_top_floor` | `true`, `false` | off |
 | `weathering` | `none`, `light`, `heavy` | heavy |
+| `condition` | `new`, `aged`, `decrepit`, `ruin` | aged |
 | `dormers` | `true`, `false` | on for medieval, off otherwise |
 | `roof_trim` | `true`, `false` | on for medieval, off otherwise |
 | `site` | `{ origin: [x, z], front_door }`, mostly written by the generator | where the house stood; `origin` places it in a settlement (see below) |
@@ -280,6 +281,14 @@ one (a settlement run prints a note when that happens).
   ramp such as cobblestone → tuff; moss and bleaching still show); `heavy`
   reaches every step. Heavy unless pinned; each house still rolls its own
   age between 0.75 and 1 of its level's, so neighbours differ.
+- `condition` says how well kept the house is (docs/plans/building_conditions.md).
+  It scales the weathering age (new 0.6, aged 1, decrepit 1.2, ruin 1.5) and
+  damages the finished house: `decrepit` gets small damage (roof holes worn
+  at their edges, broken panes, open shutters, a few knocked-out wall
+  blocks, cobwebs, vines, grass at the wall foot) and stays lived in; `ruin`
+  collapses (a noise cut from the top, notches, breaches, most furniture
+  gone, rubble, weathered after) and has no NPCs. Aged unless pinned; towns
+  don't roll it yet.
 - `dormers` (on for medieval unless pinned `false`) asks for gable dormers (a plastered face with a two-high
   window under a small pitched roof) on the eaves of `{ gable: stairs }` and
   `{ gable: double }` roofs, front side first, up to three per eave. A request:

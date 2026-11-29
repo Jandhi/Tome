@@ -31,13 +31,12 @@
 use noise::{NoiseFn, Perlin};
 
 use crate::editor::Editor;
-use crate::generator::materials::{Material, MaterialId};
 use crate::geometry::{Cardinal, Point2D, Point3D};
 use crate::minecraft::{Block, BlockForm, BlockID};
 use crate::noise::RNG;
 use crate::util::{HashMap, HashSet};
 
-use super::{hash01, is_air, DamageStats, HouseParts};
+use super::{hash01, is_air, DamageStats, HouseParts, Materials};
 use crate::generator::buildings_v2::pipeline::BuildCtx;
 use crate::generator::buildings_v2::walls::segment_cells;
 
@@ -64,6 +63,15 @@ const BITE_SECOND: f64 = 0.45;
 /// Breaches from this severity up (a second one above `BREACH_TWO`).
 const BREACH_FROM: f32 = 0.65;
 const BREACH_TWO: f32 = 0.85;
+/// Blocks of cut bonus for the slowest-eroding material (stone): a block's
+/// cut rises by this times `1 - erosion`.
+const HARD_BONUS: f32 = 3.0;
+/// The roof's extra rot: its cut drops by this share of severity x height.
+const ROOF_ROT: f32 = 0.4;
+/// Chance (in 100) a block on the cut's rim is worn down a shape, in the
+/// roof and elsewhere.
+const RIM_DECAY_ROOF: i32 = 50;
+const RIM_DECAY_WALL: i32 = 20;
 /// Share of the removed structure that falls as rubble, and the tallest pile.
 const RUBBLE_SHARE: i32 = 20;
 const PILE_MAX: u32 = 2;
@@ -144,9 +152,18 @@ fn hangs_on(block: &Block, p: Point3D) -> Option<Point3D> {
     Some(p - Point3D::from(f))
 }
 
-/// The first material (by id) holding `id`.
-fn material_of<'a>(id: &BlockID, materials: &'a HashMap<MaterialId, Material>, ids: &[&'a MaterialId]) -> Option<&'a Material> {
-    ids.iter().map(|m| &materials[*m]).find(|mat| mat.get_form(id).is_some())
+/// The side a roof cell's slope rises towards (its stair's back), from the
+/// roof's top heights: the neighbouring column whose roof is highest.
+pub(super) fn uphill(roof_top: &HashMap<Point2D, i32>, p: Point3D) -> Option<Cardinal> {
+    let here = roof_top.get(&Point2D::new(p.x, p.z)).copied()?;
+    [Cardinal::North, Cardinal::East, Cardinal::South, Cardinal::West]
+        .into_iter()
+        .filter_map(|d| {
+            let n = Point2D::new(p.x, p.z) + Point2D::from(d);
+            roof_top.get(&n).filter(|&&t| t > here).map(|&t| (t, d))
+        })
+        .max_by_key(|&(t, d)| (t, d as u8))
+        .map(|(_, d)| d)
 }
 
 /// Collapse a finished house. Draws from `ctx.rng` (the house's `condition`
@@ -409,12 +426,27 @@ pub async fn collapse(ctx: &mut BuildCtx<'_>, parts: &HouseParts<'_>) -> (Damage
         }
     }
 
-    // Everything above the cut, plus bites just under it.
+    // Everything above the cut, plus bites just under it. Each block's own
+    // cut sits higher the slower its material erodes (`data/conditions.yaml`:
+    // timber rots first, stone stands longest). The roof falls with its
+    // rotting timbers whatever its tiles are: no hardness, and a deeper cut.
+    let lookup = Materials::new(materials);
+    let roof: HashSet<Point3D> = parts.roof_cells.iter().copied().collect();
+    let roof_rot = height * severity * ROOF_ROT;
+    let block_cut = |p: Point3D| -> i32 {
+        let c = Point2D::new(p.x, p.z);
+        if roof.contains(&p) {
+            return (cut[&c] as f32 - roof_rot).round() as i32;
+        }
+        let erosion = editor.placed_block(p).map_or(ctx.data.conditions.erosion_default, |b| ctx.data.conditions.erosion(&b.id, &lookup));
+        (cut[&c] as f32 + HARD_BONUS * (1.0 - erosion)).round() as i32
+    };
     let mut removed: HashSet<Point3D> = HashSet::default();
     let alive: HashSet<Point3D> = cells.iter().copied().collect();
+    let mut rim: Vec<Point3D> = Vec::new();
     for &p in &cells {
         let c = Point2D::new(p.x, p.z);
-        let v = cut[&c].max(floor0);
+        let v = block_cut(p).max(floor0);
         if p.y > v {
             removed.insert(p);
             continue;
@@ -424,8 +456,33 @@ pub async fn collapse(ctx: &mut BuildCtx<'_>, parts: &HouseParts<'_>) -> (Damage
             removed.insert(p);
         } else if p.y > floor0 && p.y == v - 1 && bite(p.y + 1) > BITE_TOP && bite(p.y) > BITE_SECOND && !posts.contains(&c) {
             removed.insert(p);
+        } else if p.y > floor0 && p.y >= v - 1 {
+            rim.push(p);
         }
     }
+    // The rim worn down a shape: blocks to stairs, stairs to slabs, slabs
+    // gone. Roofs most (their stairs turned with the slope), walls a little.
+    let mut roof_top: HashMap<Point2D, i32> = HashMap::default();
+    for p in parts.roof_cells {
+        let t = roof_top.entry(Point2D::new(p.x, p.z)).or_insert(p.y);
+        *t = (*t).max(p.y);
+    }
+    let mut decayed: Vec<(Point3D, Block)> = Vec::new();
+    for p in rim {
+        let chance = if roof.contains(&p) { RIM_DECAY_ROOF } else { RIM_DECAY_WALL };
+        if removed.contains(&p) || rng.rand_i32(100) >= chance {
+            continue;
+        }
+        let Some(block) = editor.placed_block(p) else { continue };
+        match super::decay_shape(&block, &lookup, uphill(&roof_top, p), rng) {
+            None => {
+                removed.insert(p);
+            }
+            Some(b) if b != block => decayed.push((p, b)),
+            Some(_) => {}
+        }
+    }
+    stats.decayed = decayed.len() as u32;
     removed.extend(extra.into_iter().filter(|p| alive.contains(p) && p.y >= floor0));
     // Structure removed so far (the rubble's source).
     let mut structure: Vec<Point3D> = removed.iter().copied().collect();
@@ -480,8 +537,6 @@ pub async fn collapse(ctx: &mut BuildCtx<'_>, parts: &HouseParts<'_>) -> (Damage
     }
 
     // 5. Rubble: a share of the removed structure falls to the surface below.
-    let mut mat_ids: Vec<&MaterialId> = materials.keys().collect();
-    mat_ids.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     let mut rubble: HashMap<Point3D, Block> = HashMap::default();
     let mut pile: HashMap<Point2D, u32> = HashMap::default();
     for &p in &structure {
@@ -527,7 +582,7 @@ pub async fn collapse(ctx: &mut BuildCtx<'_>, parts: &HouseParts<'_>) -> (Damage
             y -= 1;
         };
         let Some(q) = landing else { continue };
-        let piece = rubble_block(&block, materials, &mat_ids, rng);
+        let piece = rubble_block(&block, &lookup, rng);
         rubble.insert(q, piece);
         *pile.entry(col).or_insert(0) += 1;
     }
@@ -538,6 +593,11 @@ pub async fn collapse(ctx: &mut BuildCtx<'_>, parts: &HouseParts<'_>) -> (Damage
     removed_sorted.sort_by_key(|p| (p.x, p.y, p.z));
     for &p in &removed_sorted {
         editor.place_block_forced(&air, p).await;
+    }
+    for (p, b) in &decayed {
+        if !removed.contains(p) {
+            editor.place_block_forced(b, *p).await;
+        }
     }
     let mut rubble_sorted: Vec<(Point3D, Block)> = rubble.into_iter().collect();
     rubble_sorted.sort_by_key(|(p, _)| (p.x, p.y, p.z));
@@ -572,8 +632,8 @@ pub async fn collapse(ctx: &mut BuildCtx<'_>, parts: &HouseParts<'_>) -> (Damage
 
 /// Rubble for a removed `block`: its own slab or stair (turned any way),
 /// cobblestone or gravel, now and then its own full block.
-fn rubble_block(block: &Block, materials: &HashMap<MaterialId, Material>, ids: &[&MaterialId], rng: &mut RNG) -> Block {
-    let mat = material_of(&block.id, materials, ids);
+fn rubble_block(block: &Block, materials: &Materials<'_>, rng: &mut RNG) -> Block {
+    let mat = materials.of(&block.id);
     let pick = rng.rand_i32(100);
     let own = |form: BlockForm, rng: &mut RNG| mat.and_then(|m| m.get_block(&form, rng).cloned());
     let (id, state) = if pick < 35 {

@@ -27,6 +27,10 @@ pub struct Material {
     id : MaterialId,
     connections : Option<MaterialConnections>,
     blocks : HashMap<BlockForm, MaterialBlocks>,
+    /// The folder under `data/materials/` the material came from (`wood`,
+    /// `stone`, `misc`, ...); empty when built in code.
+    #[serde(skip)]
+    group : String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,6 +41,11 @@ enum MaterialBlocks {
 }
 
 impl Material {
+    /// The material's group: its folder under `data/materials/`.
+    pub fn group(&self) -> &str {
+        &self.group
+    }
+
     pub fn id(&self) -> &MaterialId {
         &self.id
     }
@@ -217,6 +226,16 @@ impl Loadable<'_, Material, MaterialId> for Material {
 
     fn path() -> &'static str {
         "materials"
+    }
+
+    fn loaded_from(item: &mut Material, path: &std::path::Path) {
+        // The first folder under `materials/`.
+        let parts: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        if let Some(i) = parts.iter().rposition(|c| c == "materials") {
+            if i + 2 < parts.len() {
+                item.group = parts[i + 1].clone();
+            }
+        }
     }
 
     fn post_load(items: &mut HashMap<MaterialId, Material>) -> anyhow::Result<()> {

@@ -21,7 +21,10 @@ mod ruin;
 use serde::{Deserialize, Serialize};
 
 use crate::editor::Editor;
-use crate::geometry::{Point2D, Point3D, Rect2D};
+use crate::generator::materials::{Material, MaterialId};
+use crate::geometry::{Cardinal, Point2D, Point3D, Rect2D};
+use crate::minecraft::{Block, BlockForm, BlockID};
+use crate::noise::RNG;
 use crate::util::{HashMap, HashSet};
 
 use super::floors::FloorPlan;
@@ -78,6 +81,68 @@ impl Condition {
     }
 }
 
+/// Odds and rates from `data/conditions.yaml`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionData {
+    /// Erosion rate (`0..=1`) per material group (its folder under
+    /// `data/materials/`).
+    pub erosion: std::collections::BTreeMap<String, f32>,
+    /// For blocks of no material.
+    pub erosion_default: f32,
+}
+
+impl ConditionData {
+    /// How fast `id` erodes (`0..=1`): its material group's rate.
+    pub fn erosion(&self, id: &BlockID, materials: &Materials<'_>) -> f32 {
+        materials.of(id).and_then(|m| self.erosion.get(m.group()).copied()).unwrap_or(self.erosion_default)
+    }
+}
+
+/// The materials, searchable by block (first material by id that holds it).
+pub struct Materials<'a> {
+    pub all: &'a HashMap<MaterialId, Material>,
+    ids: Vec<&'a MaterialId>,
+}
+
+impl<'a> Materials<'a> {
+    pub fn new(all: &'a HashMap<MaterialId, Material>) -> Self {
+        let mut ids: Vec<&MaterialId> = all.keys().collect();
+        ids.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        Materials { all, ids }
+    }
+
+    pub fn of(&self, id: &BlockID) -> Option<&'a Material> {
+        self.ids.iter().map(|m| &self.all[*m]).find(|mat| mat.get_form(id).is_some())
+    }
+}
+
+/// One step of wear on a block's shape: a full block becomes stairs (its
+/// back towards `uphill` when given), stairs become a slab on the same half,
+/// a slab goes. `None` = air. Blocks of no material, or whose material lacks
+/// the next shape, keep theirs (`Some` of the same block).
+pub fn decay_shape(block: &Block, materials: &Materials<'_>, uphill: Option<Cardinal>, rng: &mut RNG) -> Option<Block> {
+    let Some(mat) = materials.of(&block.id) else { return Some(block.clone()) };
+    let form = mat.get_form(&block.id)?;
+    let state = |pairs: Vec<(&str, String)>| Some(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect());
+    let (next, st) = match form {
+        BlockForm::Block => {
+            let facing = uphill.unwrap_or(*rng.choose(&[Cardinal::North, Cardinal::East, Cardinal::South, Cardinal::West]));
+            (BlockForm::Stairs, state(vec![("facing", facing.to_string()), ("half", "bottom".into())]))
+        }
+        BlockForm::Stairs => {
+            let half = block.state.as_ref().and_then(|s| s.get("half")).cloned().unwrap_or_else(|| "bottom".into());
+            (BlockForm::Slab, state(vec![("type", half)]))
+        }
+        BlockForm::Slab => return None,
+        _ => return Some(block.clone()),
+    };
+    match mat.get_block(&next, rng) {
+        Some(id) if mat.has_form(&next) => Some(Block::new(id.clone(), st, None)),
+        _ => Some(block.clone()),
+    }
+}
+
 /// What the condition pass did to a house (all zero for new and aged).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 pub struct DamageStats {
@@ -104,6 +169,8 @@ pub struct DamageStats {
     pub breaches: u32,
     /// Furniture pieces left standing.
     pub furniture_kept: u32,
+    /// Blocks worn down a shape (block to stairs, stairs to slab).
+    pub decayed: u32,
 }
 
 /// Everything the condition passes read about a built house. Cells are
