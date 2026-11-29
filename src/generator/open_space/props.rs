@@ -216,3 +216,10 @@ pub(super) async fn place_lantern_post(editor: &Editor, c: Point2D, h: i32, wood
     put(editor, c.x, h, c.y, &format!("minecraft:{}_fence", wood)).await;
     editor.place_block(&"minecraft:lantern".into(), Point3D::new(c.x, h + 1, c.y)).await;
 }
+
+/// A stone lantern (tōrō): a lantern on a stone wall post. (A slab cap on top
+/// reads as floating: the lantern is narrower than the slab.)
+pub(super) async fn stone_lantern(editor: &Editor, c: Point2D, h: i32, theme: &Theme) {
+    put(editor, c.x, h, c.y, theme.wall).await;
+    put(editor, c.x, h + 1, c.y, "minecraft:lantern").await;
+}

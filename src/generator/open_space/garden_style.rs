@@ -10,7 +10,8 @@ use serde_derive::Deserialize;
 use crate::generator::buildings_v2::Culture;
 use crate::geometry::Point2D;
 
-use super::garden::{blotch, hash01, GardenLayout};
+use super::garden::GardenLayout;
+use crate::noise::{hash01, value_noise};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -156,7 +157,7 @@ impl Patch {
     /// This patch's block at `c`, if it covers it.
     pub fn at(&self, c: Point2D, salt: u32) -> Option<&str> {
         let n = match self.noise {
-            NoiseKind::Blotch => blotch(c, self.scale, salt ^ self.salt),
+            NoiseKind::Blotch => value_noise(c, self.scale, salt ^ self.salt),
             NoiseKind::Hash => hash01(c.x, c.y, salt ^ self.salt),
         };
         if n <= self.above || self.blocks.is_empty() {
