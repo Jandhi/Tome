@@ -25,19 +25,14 @@ use super::walls::{segment_cells, WallSegments};
 /// that half-fills these cells belongs there, so [`clear_door_slabs`] keeps
 /// them free of slabs.
 pub fn door_front_cells(wall_segs: &WallSegments) -> Vec<Point3D> {
-    use super::walls::{DoorStyle, OpeningKind};
     let mut out = Vec::new();
     for (seg, opening) in wall_segs.doors() {
         if seg.floor != 0 {
             continue;
         }
-        let width = match opening.kind {
-            OpeningKind::Door(DoorStyle::Double) => 2,
-            _ => 1,
-        };
         let cells = segment_cells(seg);
         let outward: Point2D = (-seg.facing).into();
-        for w in 0..width {
+        for w in 0..opening.width as usize {
             let Some(&door_cell) = cells.get(opening.offset as usize + w) else { continue };
             let front = door_cell + outward;
             out.push(front.add_y(seg.base_y));
