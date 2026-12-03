@@ -7,6 +7,8 @@
 //! - [`openings`] — door/window planning and rendering.
 //! - [`infill`] — panel block fill.
 //! - [`timber`] — corner posts, crossbeams, and decorative timber.
+//! - [`weathering`] — repaints the whole exterior shell (foundation, walls,
+//!   frame, roof, windows) with weathering-ramp steps, once openings are cut.
 
 #[cfg(test)]
 mod test;
@@ -15,6 +17,7 @@ mod infill;
 mod openings;
 mod segments;
 mod timber;
+mod weathering;
 
 pub use infill::{WallInfill, place_wall_infill};
 pub use openings::{
@@ -25,3 +28,4 @@ pub use segments::{
     segment_cells,
 };
 pub use timber::{TimberPattern, place_frame};
+pub use weathering::{CellScore as WeatheringScore, Shown as WeatheringShown, FREESTANDING_EXPOSURE, THRESHOLDS as WEATHERING_THRESHOLDS, Weathering, WeatheringStats, weather_cells, weather_house};

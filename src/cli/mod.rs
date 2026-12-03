@@ -5,6 +5,7 @@ pub mod compare;
 pub mod houses;
 pub mod live;
 pub mod offline;
+pub mod ramps;
 pub mod render;
 pub mod view;
 
@@ -28,6 +29,30 @@ const CLOSEUP_PX: u32 = 16;
 
 /// House specs a settlement run builds, `(file name, spec)`.
 pub type SettlementSpecs = Vec<(String, HouseSpec)>;
+
+/// `--weathering none|light|heavy` for a settlement run (heavy, the default,
+/// when absent).
+pub fn settlement_weathering() -> anyhow::Result<crate::generator::buildings_v2::walls::Weathering> {
+    let args: Vec<String> = std::env::args().collect();
+    match args.iter().position(|a| a == "--weathering").and_then(|i| args.get(i + 1)) {
+        None => Ok(Default::default()),
+        Some(w) => serde_yaml::from_str(w).map_err(|_| anyhow::anyhow!("unknown --weathering {w} (none|light|heavy)")),
+    }
+}
+
+/// `--culture medieval|desert|japanese` for a settlement run, in place of the
+/// one drawn from the build area's climate (`None` when absent).
+pub fn settlement_culture() -> anyhow::Result<Option<crate::generator::buildings_v2::Culture>> {
+    use crate::generator::buildings_v2::Culture;
+    let args: Vec<String> = std::env::args().collect();
+    Ok(match args.iter().position(|a| a == "--culture").and_then(|i| args.get(i + 1)).map(String::as_str) {
+        None => None,
+        Some("medieval") => Some(Culture::Medieval),
+        Some("desert") => Some(Culture::Desert),
+        Some("japanese") => Some(Culture::Japanese),
+        Some(other) => anyhow::bail!("unknown --culture {other} (medieval|desert|japanese)"),
+    })
+}
 
 /// Every `--spec <file>` of a settlement run (repeatable), read and parsed up
 /// front so a typo fails before anything is generated. The settlement checks

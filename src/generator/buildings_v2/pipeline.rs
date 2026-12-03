@@ -41,7 +41,7 @@ use super::rooms::{
 use super::walls::{
     TimberPattern, WallInfill, WallSegments, build_segments, boundary_cell_set,
     place_doors, place_frame, place_openings, place_terrace_doors,
-    place_wall_infill, place_windows, segment_cells,
+    place_wall_infill, place_windows, segment_cells, weather_house, WeatheringStats,
 };
 
 /// Shared context threaded through every placer stage. Reborrow the fields
@@ -111,6 +111,12 @@ pub struct HouseOutput {
     /// Candidate per-room NPC standing positions (solo scenes), emitted after
     /// furnishing. The settlement's population pass picks how many to staff.
     pub npc_anchors: Vec<AnchorScene>,
+    /// Pattern counts of the weathering (all zero when it's off).
+    pub weathering: WeatheringStats,
+    /// Every exterior-shell cell's scores and the level applied there
+    /// (build-area local; wear `0..=1`, wetness `-1..=1`; empty when
+    /// weathering is off), for heat-map renders.
+    pub weathering_scores: Vec<super::walls::WeatheringScore>,
 }
 
 /// Runs the full per-building pipeline. Caller owns footprint generation and
@@ -139,7 +145,25 @@ pub async fn build_house(
     // Foundation: terrain analysis + level + stone course. Needs &mut Editor
     // to update the world heightmap. `base_y_override` pins the floor (e.g. to a
     // road's height) instead of deriving it from the terrain percentile.
+    ctx.editor.start_recording();
     let base_y = place_foundation(&mut ctx.on(&mut seed.stream("foundation")), &footprint, bctx.base_y_override).await;
+    // The house's exterior shell, for weathering: every cell the exterior
+    // stages place (foundation, wall fill, frame, roof, veranda, openings).
+    // The foundation also levels the ground around the house and lays its
+    // course under the whole footprint, where the ground floor then sits; only
+    // its cells on the footprint's edge face outside, so only those count.
+    let on_edge = |c: Point2D| {
+        footprint.contains(c)
+            && [Point2D::new(1, 0), Point2D::new(-1, 0), Point2D::new(0, 1), Point2D::new(0, -1)]
+                .iter()
+                .any(|d| !footprint.contains(c + *d))
+    };
+    let mut shell: Vec<Point3D> = ctx
+        .editor
+        .stop_recording()
+        .into_iter()
+        .filter(|p| on_edge(Point2D::new(p.x, p.z)))
+        .collect();
 
     // Engawa: inset the walled footprint by one on every open-air side and raise
     // it one block onto a decked platform. Japanese only; `plan_engawa` gates on
@@ -204,7 +228,9 @@ pub async fn build_house(
         Culture::Japanese => (WallInfill::TimberPanels, WallInfill::TimberPanels),
         _ => (WallInfill::StoneBase, WallInfill::Solid),
     };
+    ctx.editor.start_recording();
     place_wall_infill(&mut ctx.on(&mut seed.stream("walls.blocks")), &wall_segs, &ground_infill, &upper_infill).await;
+    shell.extend(ctx.editor.stop_recording());
 
     // Resolve the timber pattern now that the frame is known — auto-pick
     // filters out patterns whose studs wouldn't fit the longest wall segment.
@@ -222,11 +248,14 @@ pub async fn build_house(
             .unwrap_or(0);
         TimberPattern::pick(size_class, max_seg_len, &mut seed.stream("timber"))
     });
+    ctx.editor.start_recording();
     place_frame(&mut ctx.on(&mut seed.stream("frame.blocks")), &frame, &timber_pattern).await;
+    shell.extend(ctx.editor.stop_recording());
     let roof_detail = RoofDetail { dormers: bctx.dormers, trim: bctx.roof_trim, front: front_door };
     ctx.editor.start_recording();
     let (gable_doorways, roof_heightmaps, dormer_count) = place_roof(&mut ctx.on(&mut seed.stream("roof.blocks")), seed, &frame, roof_style, roof_detail).await;
     let roof_cells = ctx.editor.stop_recording();
+    shell.extend(roof_cells.iter().copied());
     if has_attic {
         clear_attic_stair_headroom(ctx, &frame, &floor_plan).await;
     }
@@ -236,7 +265,9 @@ pub async fn build_house(
     // the skirt overlays cleanly; the deck planks overwrite the foundation
     // course in the perimeter ring.
     if let Some(plan) = &engawa_plan {
+        ctx.editor.start_recording();
         engawa::place_engawa(&mut ctx.on(&mut seed.stream("engawa.blocks")), &frame, plan).await;
+        shell.extend(ctx.editor.stop_recording());
     }
 
     // Rooms are built before windows so window placement can avoid interior
@@ -277,7 +308,12 @@ pub async fn build_house(
     }
     place_windows(&mut wall_segs, &interior_wall_cells, &mut seed.stream("windows"));
     mark_windows(&mut room_plan, &wall_segs);
+    ctx.editor.start_recording();
     place_openings(&mut ctx.on(&mut seed.stream("curtains")), &wall_segs, window_fill, bctx.culture).await;
+    shell.extend(ctx.editor.stop_recording());
+    // Weathering runs once the shell is complete (it needs the windows for
+    // drip stains) and reads each block back as finally placed.
+    let weathered = weather_house(&mut ctx.on(&mut seed.stream("weathering")), &wall_segs, bctx.weathering, bctx.wetness, &shell).await;
 
     // Reconcile doors with terrain: run parallel stair ramps along the wall
     // for doors where `base_y` doesn't match outside-terrain. Skipped for an
@@ -375,6 +411,8 @@ pub async fn build_house(
         size_class,
         timber_pattern,
         npc_anchors,
+        weathering: weathered.stats,
+        weathering_scores: weathered.scores,
     })
 }
 

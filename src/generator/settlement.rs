@@ -487,6 +487,9 @@ pub struct SettlementOptions {
     /// Keep every house's build output in the report (`closeup_houses`) and
     /// tag its blocks with an owner, for close-up renders after the run.
     pub closeups: bool,
+    /// Weathering for every house (`--weathering`); a `--spec` house that
+    /// pins its own keeps it. Heavy by default (`--weathering none` turns it off).
+    pub weathering: crate::generator::buildings_v2::walls::Weathering,
 }
 
 pub async fn generate_settlement(
@@ -1802,6 +1805,16 @@ pub async fn generate_settlement_with(
                                 && has_plot
                                 && (ring != crate::generator::city_houses::plots::Ring::Core || clear);
                         }
+                        if spec.as_ref().map_or(true, |s| s.weathering.is_none()) {
+                            bctx.weathering = options.weathering;
+                        }
+                        // Weathering's base wetness from the biome under the
+                        // house (an arid house bleaches, a jungle one grows moss).
+                        let fb = footprint.bounds();
+                        let centre = P2::new(fb.min().x + fb.size.x / 2, fb.min().y + fb.size.y / 2);
+                        if let Some(biome) = editor.world().get_surface_biome_at(centre) {
+                            bctx.wetness = crate::generator::buildings_v2::climate::Climate::from_biome(&biome).base_wetness();
+                        }
                         let owner = next_owner;
                         next_owner += 1;
                         editor.set_owner(options.closeups.then_some(owner));
@@ -2184,9 +2197,25 @@ pub async fn generate_settlement_with(
             for (i, g) in gardens.iter().enumerate() {
                 let area = area(g);
                 let kit = crate::generator::open_space::GardenKit::with_palette(&house_palettes[g.house], &data.materials, &theme);
-                let (_, _, walled) = crate::generator::open_space::furnish_garden(
+                let (_, _, walled, wall_cells) = crate::generator::open_space::furnish_garden(
                     &*editor, i, &g.cells, g.building, g.into, &g.gates, &g.doors, &owners, &fences, &theme, &garden_style, &kit, None, walled_by[i], &walls, &mut garden_rng,
                 ).await;
+                // A garden wall weathers like the houses: same level, wetness
+                // from the biome it stands in. Its own seeded stream, so the
+                // rest of the town draws the same with weathering on or off.
+                if options.weathering != crate::generator::buildings_v2::walls::Weathering::None && !wall_cells.is_empty() {
+                    let foot = wall_cells[0];
+                    let base_wet = editor
+                        .world()
+                        .get_surface_biome_at(P2::new(foot.x, foot.z))
+                        .map_or(0.0, |b| crate::generator::buildings_v2::climate::Climate::from_biome(&b).base_wetness());
+                    let wall_seed = (seed.0 as u32) ^ (i as u32).wrapping_mul(0x9E37_79B9) ^ 0x6A11;
+                    let mut wall_rng = RNG::new(wall_seed as i64);
+                    crate::generator::buildings_v2::walls::weather_cells(
+                        &*editor, &data.materials, &mut wall_rng, wall_seed, options.weathering, base_wet,
+                        crate::generator::buildings_v2::walls::FREESTANDING_EXPOSURE, &wall_cells,
+                    ).await;
+                }
                 let big = area >= garden_style.walled.big_house_area;
                 walled_n += walled as usize;
                 big_n += big as usize;

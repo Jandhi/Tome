@@ -17,8 +17,8 @@ fence:
 
 # Dark stone footing, white plaster between timber posts, a dark tiled coping.
 wall:
-  base: [{ role: secondary_stone }, "minecraft:cracked_deepslate_bricks"]
-  body: [{ role: primary_wall }, { role: primary_wall }]
+  base: { role: secondary_stone }
+  body: { role: primary_wall }
   coping: { role: secondary_roof, form: slab, fallback: "minecraft:deepslate_tile_slab" }
   pier: { role: wood_pillar }
   pier_cap: { role: secondary_roof, form: slab, fallback: "minecraft:deepslate_tile_slab" }

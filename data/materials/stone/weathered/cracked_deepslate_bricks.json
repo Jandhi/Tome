@@ -1,0 +1,9 @@
+{
+    "id": "cracked_deepslate_bricks",
+    "connections": {},
+    "blocks": {
+        "block": "minecraft:cracked_deepslate_bricks",
+        "pressure_plate": "minecraft:stone_pressure_plate",
+        "button": "minecraft:stone_button"
+    }
+}

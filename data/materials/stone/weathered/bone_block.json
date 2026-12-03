@@ -1,0 +1,7 @@
+{
+    "id": "bone_block",
+    "connections": {},
+    "blocks": {
+        "block": "minecraft:bone_block"
+    }
+}

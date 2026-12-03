@@ -15,8 +15,8 @@ fence:
   corner_lantern_chance: 40
 
 wall:
-  base: ["minecraft:sandstone", "minecraft:sandstone"]
-  body: [{ role: primary_wall }, { role: primary_wall }]
+  base: "minecraft:sandstone"
+  body: { role: primary_wall }
   coping: { role: primary_stone, form: slab }
   pier: { role: secondary_stone }
   pier_cap: { role: primary_stone, form: slab }

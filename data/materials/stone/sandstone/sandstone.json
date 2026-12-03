@@ -1,7 +1,9 @@
 {
     "id" : "sandstone",
     "connections" : {
-        "darker" : "red_sandstone"
+        "darker" : "red_sandstone",
+        "more_worn" : "stripped_birch_log",
+        "drier" : "smooth_sandstone"
     },
     "blocks" : {
         "block" : "minecraft:sandstone",

@@ -1993,6 +1993,64 @@ async fn pipeline_invariants_property_test_dormers() {
     println!("Dormer property test: {total} buildings, {dormers} dormers across {} seeds, all invariants hold", seeds.len());
 }
 
+/// Weathering property test: heavy-weathered houses of every culture through
+/// the offline pipeline. `build_house` still checks its invariants; on top,
+/// the weathering pattern must have no skipped steps or lone blocks, and stay
+/// limited: mostly clean wall, the darkest step rare.
+#[tokio::test]
+async fn pipeline_invariants_property_test_weathering() {
+    use crate::editor::World;
+    use crate::geometry::Rect3D;
+    use crate::util::init_logger;
+    use crate::generator::data::LoadedData;
+    use crate::generator::buildings_v2::walls::{Weathering, WeatheringStats};
+    use crate::generator::buildings_v2::{BuildCtx, BuildingContext, Culture, build_house};
+
+    init_logger();
+
+    let build_area = Rect3D::from_points(Point3D::new(0, 0, 0), Point3D::new(255, 127, 255));
+    let bounds = Rect2D::from_points(Point2D::new(64, 64), Point2D::new(191, 191));
+    let data = LoadedData::load().expect("Failed to load data");
+
+    for culture in [Culture::Medieval, Culture::Japanese, Culture::Desert] {
+        let palette = data.palettes.get(&culture.palette_id()).expect("Palette not found").clone();
+        let styles = culture.roof_styles();
+        let mut levels = [0u32; 4];
+        let mut houses = 0usize;
+        for &seed in &[1i64, 7, 42, 99, 777] {
+            let world = World::synthetic(build_area, 64);
+            let mut editor = world.get_offline_editor();
+            let mut rng = RNG::new(seed);
+            let mut plot = Plot::fully_usable(bounds);
+            let sizes = [SizeClass::Cottage, SizeClass::House, SizeClass::Hall, SizeClass::Manor];
+            let footprints = fill_plot_multi(&mut rng, &mut plot, &sizes, 8, 0);
+
+            let mut ctx = BuildCtx::new(&mut editor, &data, &palette, &mut rng);
+            for (i, (footprint, size_class)) in footprints.into_iter().enumerate() {
+                let mut bctx = BuildingContext::new(culture, size_class, styles[i % styles.len()]);
+                bctx.weathering = Weathering::Heavy;
+                let house = build_house(&mut ctx, footprint, &bctx, bounds)
+                    .await
+                    .unwrap_or_else(|msg| panic!("{culture:?} seed {seed} building {i} invariant: {msg}"));
+                let WeatheringStats { levels: l, skips, isolated, .. } = house.weathering;
+                assert_eq!((skips, isolated), (0, 0), "{culture:?} seed {seed} building {i}: {:?}", house.weathering);
+                for k in 0..4 {
+                    levels[k] += l[k];
+                }
+                houses += 1;
+            }
+            ctx.editor.flush_buffer().await;
+        }
+        let total = levels.iter().sum::<u32>().max(1) as f32;
+        let [clean, _, dark, deep] = levels.map(|n| n as f32 / total);
+        let darkest = dark + deep;
+        println!("{culture:?}: {houses} houses, levels {levels:?}");
+        assert!(levels[1] + levels[2] + levels[3] > 0, "{culture:?}: nothing weathered");
+        assert!(clean >= 0.65, "{culture:?}: only {:.0}% clean ({levels:?})", clean * 100.0);
+        assert!(darkest <= 0.15, "{culture:?}: {:.0}% darkest ({levels:?})", darkest * 100.0);
+    }
+}
+
 /// Engawa property test: run Japanese Cottages/Houses through the offline
 /// pipeline with `bctx.engawa = true` across many seeds. `build_house` applies
 /// the inset/raise/deck/skirt and runs `check_building_invariants` internally,
