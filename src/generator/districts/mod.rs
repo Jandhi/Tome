@@ -1,5 +1,6 @@
 mod parcel;
 mod district;
+#[cfg(test)]
 mod test;
 mod adjacency;
 mod analysis;
