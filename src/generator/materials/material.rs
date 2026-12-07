@@ -59,6 +59,102 @@ impl Material {
         })
     }
 
+    /// The weathering ramp starting at `base`: `base` followed by its
+    /// `more_worn` chain, clean -> weathered. Stops at a missing id (load-time
+    /// validation rules that out) or a repeat.
+    pub fn ramp(base: &MaterialId, materials: &HashMap<MaterialId, Material>) -> Vec<MaterialId> {
+        Self::chain(base, materials, |m| m.more(MaterialFeature::Wear))
+    }
+
+    /// The damp ramp starting at `base`: `base` followed by its `wetter`
+    /// chain, dry -> mossy. Same rules as [`Material::ramp`].
+    pub fn wetter_ramp(base: &MaterialId, materials: &HashMap<MaterialId, Material>) -> Vec<MaterialId> {
+        Self::chain(base, materials, |m| m.more(MaterialFeature::Moisture))
+    }
+
+    /// The bleaching ramp starting at `base`: `base` followed by its `drier`
+    /// chain, fresh -> sun-bleached. Same rules as [`Material::ramp`].
+    pub fn drier_ramp(base: &MaterialId, materials: &HashMap<MaterialId, Material>) -> Vec<MaterialId> {
+        Self::chain(base, materials, |m| m.less(MaterialFeature::Moisture))
+    }
+
+    fn chain(
+        base: &MaterialId,
+        materials: &HashMap<MaterialId, Material>,
+        step: impl Fn(&Material) -> Option<&MaterialId>,
+    ) -> Vec<MaterialId> {
+        let mut ramp = vec![base.clone()];
+        let mut current = base;
+        while let Some(next) = materials.get(current).and_then(&step) {
+            if ramp.contains(next) || !materials.contains_key(next) {
+                break;
+            }
+            ramp.push(next.clone());
+            current = next;
+        }
+        ramp
+    }
+}
+
+/// Every problem with the materials' `connections`: links to ids that don't
+/// exist, links whose reverse points elsewhere (`a.darker = b` with
+/// `b.lighter = c`; an absent reverse is fine), and loops along one direction. `more()`/`less()` walk
+/// these chains unchecked, so a bad link becomes a panic or a hang the first
+/// time a feature value leaves 0.5.
+pub fn connection_problems(materials: &HashMap<MaterialId, Material>) -> Vec<String> {
+    use super::feature::MATERIAL_FEATURE_TRAVERSAL_ORDER;
+
+    let mut problems = Vec::new();
+    let mut ids: Vec<&MaterialId> = materials.keys().collect();
+    ids.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+
+    for id in &ids {
+        let material = &materials[*id];
+        for feature in MATERIAL_FEATURE_TRAVERSAL_ORDER {
+            for (dir, link, back) in [
+                ("more", material.more(feature), true),
+                ("less", material.less(feature), false),
+            ] {
+                let Some(target) = link else { continue };
+                let Some(target_material) = materials.get(target) else {
+                    problems.push(format!(
+                        "{}: {:?} {} link points at unknown material '{}'",
+                        id.as_str(), feature, dir, target.as_str()
+                    ));
+                    continue;
+                };
+                // The reverse link may be absent (two ramps can merge into one
+                // weathered step), but if it is set it must point back.
+                let reverse = if back { target_material.less(feature) } else { target_material.more(feature) };
+                if reverse.is_some() && reverse != Some(*id) {
+                    problems.push(format!(
+                        "{}: {:?} {} link to '{}' is not mirrored (its reverse is {:?})",
+                        id.as_str(), feature, dir, target.as_str(), reverse.map(|r| r.as_str())
+                    ));
+                }
+            }
+
+            // Loop check along the `more` direction (mirrored links make the
+            // `less` direction the same cycle reversed).
+            let mut seen = vec![*id];
+            let mut current = *id;
+            while let Some(next) = materials.get(current).and_then(|m| m.more(feature)) {
+                if next == *id {
+                    problems.push(format!("{}: {:?} chain loops back to itself", id.as_str(), feature));
+                    break;
+                }
+                if seen.contains(&next) {
+                    break; // a loop not through `id`; reported from its own members
+                }
+                seen.push(next);
+                current = next;
+            }
+        }
+    }
+    problems
+}
+
+impl Material {
     /// Whether this material can express `form`, directly or via the
     /// structural fallback to its plain `Block`.
     pub fn has_form(&self, form: &BlockForm) -> bool {
@@ -121,6 +217,14 @@ impl Loadable<'_, Material, MaterialId> for Material {
 
     fn path() -> &'static str {
         "materials"
+    }
+
+    fn post_load(items: &mut HashMap<MaterialId, Material>) -> anyhow::Result<()> {
+        let problems = connection_problems(items);
+        if !problems.is_empty() {
+            anyhow::bail!("bad material connections:\n  {}", problems.join("\n  "));
+        }
+        Ok(())
     }
 }
 

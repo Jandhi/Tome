@@ -42,6 +42,9 @@ fn log_oob(point: Point2D) {
     log::trace!("World map access out of bounds at {:?}; returning None", point);
 }
 
+/// How far [`World::water_distance`] measures; anything farther reads as this.
+pub const WATER_DISTANCE_CAP: u16 = 64;
+
 #[derive(Debug)]
 pub struct World {
     pub build_area : Rect3D,
@@ -84,6 +87,11 @@ pub struct World {
     /// Regularized "inside the wall" cell set. When `Some`, `get_urban_points`
     /// returns it instead of the raw district union (see districts/footprint.rs).
     pub urban_footprint : Option<HashSet<Point2D>>,
+    /// Distance (in blocks, 4-neighbour steps) from each column to the nearest
+    /// water column, capped at [`WATER_DISTANCE_CAP`]; built on first use from
+    /// the terrain at that time (`is_water`); reset when water is drained
+    /// (`set_drained_surface`). See [`World::water_distance`].
+    water_distance: std::cell::OnceCell<Vec<Vec<u16>>>,
 
     ground_height_map : Vec<Vec<i32>>,
     ground_block_map : Vec<Vec<Block>>,
@@ -182,6 +190,7 @@ impl World {
             tower_bases: Vec::new(),
             structure_anchors: HashMap::default(),
             urban_footprint: None,
+            water_distance: std::cell::OnceCell::new(),
             ground_height_map,
             ocean_floor_height_map,
             motion_blocking_height_map,
@@ -287,6 +296,7 @@ impl World {
             tower_bases: Vec::new(),
             structure_anchors: HashMap::default(),
             urban_footprint: None,
+            water_distance: std::cell::OnceCell::new(),
             ground_height_map,
             ground_block_map,
             ocean_floor_height_map,
@@ -431,6 +441,8 @@ impl World {
         self.ocean_floor_height_map[x][z] = surface_air;
         self.motion_blocking_height_map[x][z] = surface_air;
         self.ground_block_map[x][z] = block;
+        // The water is gone: rebuild the distance map on its next use.
+        self.water_distance = std::cell::OnceCell::new();
     }
 
     /// Test-only: mark a surface cell as water so `is_water` reports it. Used by the
@@ -574,6 +586,46 @@ impl World {
 
     pub fn get_ground_block(&self, point: Point2D) -> Option<&Block> {
         cell_2d(&self.ground_block_map, point)
+    }
+
+    /// Blocks from `point` to the nearest water column (4-neighbour steps over
+    /// the build area), capped at [`WATER_DISTANCE_CAP`]; `None` out of bounds.
+    /// Read from the terrain's water (`is_water`), computed on first use and again
+    /// after any drain (`set_drained_surface`), so a drained town site reads as
+    /// dry ground.
+    pub fn water_distance(&self, point: Point2D) -> Option<u16> {
+        let map = self.water_distance.get_or_init(|| {
+            let (w, d) = (self.ground_block_map.len(), self.ground_block_map.first().map_or(0, Vec::len));
+            let mut dist = vec![vec![WATER_DISTANCE_CAP; d]; w];
+            let mut queue = std::collections::VecDeque::new();
+            for x in 0..w {
+                for z in 0..d {
+                    if self.ground_block_map[x][z].id.is_water() {
+                        dist[x][z] = 0;
+                        queue.push_back((x, z));
+                    }
+                }
+            }
+            while let Some((x, z)) = queue.pop_front() {
+                let next = dist[x][z] + 1;
+                if next >= WATER_DISTANCE_CAP {
+                    continue;
+                }
+                for (dx, dz) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
+                    let (nx, nz) = (x as i64 + dx, z as i64 + dz);
+                    if nx < 0 || nz < 0 || nx >= w as i64 || nz >= d as i64 {
+                        continue;
+                    }
+                    let (nx, nz) = (nx as usize, nz as usize);
+                    if dist[nx][nz] > next {
+                        dist[nx][nz] = next;
+                        queue.push_back((nx, nz));
+                    }
+                }
+            }
+            dist
+        });
+        cell_2d(map, point).copied()
     }
 
     pub fn is_water(&self, point : Point2D) -> bool {

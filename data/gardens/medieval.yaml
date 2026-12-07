@@ -16,10 +16,11 @@ fence:
   gate: { role: primary_wood, form: fence_gate }
   corner_lantern_chance: 40
 
-# A rubble wall with moss in it, stone-brick piers, ivy over the top.
+# A rubble wall (the town's weathering wears and damps it), stone-brick piers,
+# ivy over the top.
 wall:
-  base: [{ role: secondary_stone }, "minecraft:mossy_cobblestone"]
-  body: [{ role: secondary_stone }, "minecraft:mossy_cobblestone"]
+  base: { role: secondary_stone }
+  body: { role: secondary_stone }
   coping: { role: primary_stone, form: slab }
   pier: { role: primary_stone }
   pier_cap: { role: primary_stone, form: slab }

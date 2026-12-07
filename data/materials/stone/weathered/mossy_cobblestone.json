@@ -1,0 +1,14 @@
+{
+    "id": "mossy_cobblestone",
+    "connections": {
+        "more_worn": "tuff"
+    },
+    "blocks": {
+        "block": "minecraft:mossy_cobblestone",
+        "stairs": "minecraft:mossy_cobblestone_stairs",
+        "slab": "minecraft:mossy_cobblestone_slab",
+        "wall": "minecraft:mossy_cobblestone_wall",
+        "pressure_plate": "minecraft:stone_pressure_plate",
+        "button": "minecraft:stone_button"
+    }
+}
