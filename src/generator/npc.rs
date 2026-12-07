@@ -282,7 +282,8 @@ fn escape_snbt(s: &str) -> String {
 /// negative value so it never grows up (baby `Age` ticks toward 0; starting at
 /// `i32::MIN` keeps it a child for any realistic run).
 ///
-/// The villager has `NoAI` so it won't wander or turn, and `CustomNameVisible`
+/// The villager has `NoAI` so it won't wander or turn, `Silent` so a crowded
+/// town isn't a din of villager mumbling, and `CustomNameVisible`
 /// so the name tag always shows. The bubble is a center-billboarded
 /// `text_display`, so it always rotates to face the player.
 pub async fn spawn_villager_npc(
@@ -310,7 +311,7 @@ pub async fn spawn_villager_npc(
     // `Invulnerable` so a fixture never dies — no suffocation if it ends up a
     // hair inside a block, no mob/fire/fall damage in a persistent town.
     let villager_data = format!(
-        "{{NoAI:1b,PersistenceRequired:1b,Invulnerable:1b,CustomName:{{text:\"{}\"}},CustomNameVisible:1b,Rotation:[{}f,0f],\
+        "{{NoAI:1b,Silent:1b,PersistenceRequired:1b,Invulnerable:1b,CustomName:{{text:\"{}\"}},CustomNameVisible:1b,Rotation:[{}f,0f],\
          VillagerData:{{type:\"{}\",profession:\"{}\",level:1}}{}{}}}",
         escape_snbt(name),
         angle,
@@ -362,7 +363,7 @@ pub async fn spawn_mob_npc(
     // prevent despawning — without this the guard vanishes after generation while
     // its (never-despawning) dialogue bubble is left orphaned.
     let mob_data = format!(
-        "{{NoAI:1b,PersistenceRequired:1b,Invulnerable:1b,CustomName:{{text:\"{}\"}},CustomNameVisible:1b,Rotation:[{}f,0f]}}",
+        "{{NoAI:1b,Silent:1b,PersistenceRequired:1b,Invulnerable:1b,CustomName:{{text:\"{}\"}},CustomNameVisible:1b,Rotation:[{}f,0f]}}",
         escape_snbt(name),
         angle,
     );
