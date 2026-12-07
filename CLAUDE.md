@@ -84,7 +84,7 @@ PRs for visual features carry pictures in the description: the feature itself, o
 - **RNG**: `noise::RNG` — seed-based. Use `rng.derive()` for child RNGs.
 - **Errors**: `anyhow::Result` throughout.
 - **Async**: Tokio runtime. Generation is single-threaded; I/O is async. Block writes batched (~32) then flushed via HTTP.
-- **Tests**: `#[cfg(test)] mod tests` in `test.rs` files, using `#[tokio::test]`.
+- **Tests**: always in a separate file, never inline in the source file, however short. Tests of one file go in a child module, which can still reach its private items: `#[cfg(test)] mod tests;` in `wall.rs`, tests in `wall/tests.rs`. Tests of a whole module go in its `test.rs`, declared `#[cfg(test)] mod test;` in `mod.rs`. No second `mod tests` wrapper inside either. Async tests use `#[tokio::test]`. Older files still have inline tests: move them out when you touch them.
 - **Block struct** (`src/minecraft/block.rs`): `Block { id: BlockID, state: Option<HashMap<String,String>>, data: Option<String> }`. Constructed via `Block::new()`, `Block::from_id()`, or `"block_id".into()`. States hold facing, part, type, etc. `string_to_block()` parses `"id[key=val,...]"` format.
 - **Data-driven**: materials, palettes, wall/roof components all defined in JSON. Styles (e.g. `Style::Medieval`) select which sets to use.
 - Rust 2021 edition, stable MSVC toolchain, `.env` for API keys (dotenv).

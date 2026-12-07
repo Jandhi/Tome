@@ -1,4 +1,5 @@
 mod wall;
+#[cfg(test)]
 mod test;
 mod set;
 

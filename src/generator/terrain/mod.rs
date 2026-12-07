@@ -1,6 +1,7 @@
 mod forest;
 mod plants;
 mod pond;
+#[cfg(test)]
 mod test;
 mod tree;
 mod tree_cutter;
