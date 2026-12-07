@@ -530,7 +530,8 @@ const FENCE_MIN_DEPTH: usize = 2;
 
 /// Every garden's fence posts, planned together so they join up. Only gardens
 /// with room left inside a fence get one (slivers stay open). A garden fences
-/// each of its cells on an edge that isn't its own house wall; where two
+/// each of its cells on an edge that isn't its own house wall or the town
+/// wall (which is boundary enough; a town gate is not); where two
 /// fenced gardens meet there is one line: the lower-numbered one fences,
 /// unless the other's cell there is already a post. Fences join only north,
 /// south, east and west, so a diagonal step (within a garden or where two
@@ -545,6 +546,19 @@ pub fn plan_fences(editor: &Editor, gardens: &[Garden], owners: &HashMap<Point2D
         !owners.contains_key(&c) && world.get_claim(c) == Some(BuildClaim::Building(gardens[gi].building))
     };
     let inside = |gi: usize, c: Point2D| owners.get(&c) == Some(&gi) || own_wall(gi, c);
+    // Town wall standing beside a garden. The claim alone won't do: it also
+    // covers walkways and towers that overhang open ground, so a block must
+    // have been placed at head height, seen from the garden.
+    let town_walls: HashSet<Point2D> = owners
+        .keys()
+        .filter_map(|&c| Some((c, world.get_ocean_floor_height_at(c)?)))
+        .flat_map(|(c, h)| CARDINALS_2D.iter().map(move |d| (c + *d, h)))
+        .filter(|(n, h)| {
+            world.get_claim(*n) == Some(BuildClaim::Wall)
+                && editor.get_cached_block(Point3D::new(n.x, h + 1, n.y)).is_some_and(|b| !b.id.is_air())
+        })
+        .map(|(n, _)| n)
+        .collect();
     // Which gardens get a fence: enough cells that no fence could stand on
     // (every neighbour its own), over at least two rows.
     let eligible: Vec<bool> = gardens
@@ -555,7 +569,7 @@ pub fn plan_fences(editor: &Editor, gardens: &[Garden], owners: &HashMap<Point2D
                 return false;
             }
             let core: Vec<Point2D> =
-                g.cells.iter().copied().filter(|&c| CARDINALS_2D.iter().all(|d| inside(gi, c + *d))).collect();
+                g.cells.iter().copied().filter(|&c| CARDINALS_2D.iter().all(|d| inside(gi, c + *d) || town_walls.contains(&(c + *d)))).collect();
             let rows: HashSet<i32> = core.iter().map(|c| c.x * g.into.x + c.y * g.into.y).collect();
             core.len() >= FENCE_MIN_INSIDE && rows.len() >= FENCE_MIN_DEPTH
         })
@@ -568,7 +582,10 @@ pub fn plan_fences(editor: &Editor, gardens: &[Garden], owners: &HashMap<Point2D
     // the cells already fenced from there.
     let open = |c: Point2D| match owners.get(&c) {
         Some(&o) => !eligible[o],
-        None => !matches!(world.get_claim(c), Some(BuildClaim::Building(_) | BuildClaim::Structure(_))),
+        None => {
+            !town_walls.contains(&c)
+                && !matches!(world.get_claim(c), Some(BuildClaim::Building(_) | BuildClaim::Structure(_)))
+        }
     };
     // Against an unfenced garden the line goes on that garden's edge cell,
     // so a sliver between two fenced gardens becomes their one shared line.
@@ -594,9 +611,12 @@ pub fn plan_fences(editor: &Editor, gardens: &[Garden], owners: &HashMap<Point2D
             }
         }
     }
-    // A wall a fence can end against: a building or structure, not a garden.
+    // A wall a fence can end against: a building, a structure or the town
+    // wall, not a garden.
     let wall = |c: Point2D| {
-        !owners.contains_key(&c) && matches!(world.get_claim(c), Some(BuildClaim::Building(_) | BuildClaim::Structure(_)))
+        !owners.contains_key(&c)
+            && (town_walls.contains(&c)
+                || matches!(world.get_claim(c), Some(BuildClaim::Building(_) | BuildClaim::Structure(_))))
     };
     let fenced = fenced_garden;
     // Close diagonal steps.
@@ -633,6 +653,13 @@ pub fn plan_fences(editor: &Editor, gardens: &[Garden], owners: &HashMap<Point2D
             .find(|s| wall(c + ahead + *s) && fenced(&(c + *s)) && !fences.contains(&(c + *s)));
         if let Some(s) = side {
             fences.insert(c + s);
+            continue;
+        }
+        // The town wall starting diagonally ahead (the fence ran past a gate
+        // or a gap in it): one more post stands against it.
+        let across = Point2D::new(ahead.y, ahead.x);
+        if fenced(&(c + ahead)) && [across, -across].iter().any(|s| town_walls.contains(&(c + ahead + *s))) {
+            fences.insert(c + ahead);
             continue;
         }
         let mut run: Vec<Point2D> = Vec::new();
@@ -678,10 +705,13 @@ pub fn plan_fences(editor: &Editor, gardens: &[Garden], owners: &HashMap<Point2D
     }
     // No two lines one cell apart: a strip of garden one cell wide between
     // posts (or a wall), two or more cells long, becomes a single line down
-    // its middle; side posts that only ran along it go.
+    // its middle; side posts that only ran along it go. Not along the town
+    // wall: that would put the fence right up against it.
     let blocked = |f: &HashSet<Point2D>, c: Point2D| f.contains(&c) || wall(c);
     let neck = |f: &HashSet<Point2D>, c: Point2D, a: Point2D| {
-        !blocked(f, c) && fenced(&c) && blocked(f, c + a) && blocked(f, c - a)
+        !blocked(f, c)
+            && fenced(&c)
+            && [c + a, c - a].iter().all(|s| blocked(f, *s) && !town_walls.contains(s))
     };
     // Converting a strip can leave another beside it: repeat a few times.
     for _ in 0..3 {
@@ -828,6 +858,105 @@ pub fn plan_walls(gardens: &[Garden], owners: &HashMap<Point2D, usize>, fences: 
     walls
 }
 
+/// Fit the fences (not the `walls`) to the ground outside them: a step of two
+/// or more, up or down, is boundary enough, so its posts leave `fences`; where
+/// the ground outside is one higher the post would stand in a dip, so it is
+/// returned, to be raised a block and stand level with that ground. Between
+/// two gardens the other garden is the outside, so a shared line stands level
+/// with the higher one.
+pub fn fit_fences_to_slopes(
+    world: &World,
+    owners: &HashMap<Point2D, usize>,
+    fences: &mut HashSet<Point2D>,
+    walls: &HashSet<Point2D>,
+) -> HashSet<Point2D> {
+    let solid = |c: Point2D| {
+        !owners.contains_key(&c)
+            && matches!(world.get_claim(c), Some(BuildClaim::Building(_) | BuildClaim::Structure(_) | BuildClaim::Wall))
+    };
+    fit_to_slopes(owners, fences, walls, &|c| world.get_ocean_floor_height_at(c), &solid)
+}
+
+/// Shortest stretch of posts dropped or raised together: posts at different
+/// heights don't join, so following every bump would leave a line in pieces.
+const SLOPE_MIN_RUN: usize = 3;
+
+/// [`fit_fences_to_slopes`] over any ground: `solid` is a cell nobody stands
+/// on (a building, the town wall), so not ground outside.
+fn fit_to_slopes(
+    owners: &HashMap<Point2D, usize>,
+    fences: &mut HashSet<Point2D>,
+    walls: &HashSet<Point2D>,
+    height: &dyn Fn(Point2D) -> Option<i32>,
+    solid: &dyn Fn(Point2D) -> bool,
+) -> HashSet<Point2D> {
+    let mut posts: Vec<Point2D> = fences.iter().copied().filter(|c| !walls.contains(c)).collect();
+    posts.sort_by_key(|c| (c.x, c.y));
+    // Steps from a post's ground to the ground outside it, beside the post or
+    // (in the crook of a corner, where nothing beside it is outside) diagonal.
+    let steps = |c: Point2D| -> Vec<i32> {
+        let Some(h) = height(c) else { return Vec::new() };
+        let step = |n: Point2D| {
+            let outside = !fences.contains(&n) && owners.get(&n) != owners.get(&c) && !solid(n);
+            outside.then(|| height(n).map(|m| m - h)).flatten()
+        };
+        let beside: Vec<i32> = CARDINALS_2D.iter().filter_map(|d| step(c + *d)).collect();
+        if !beside.is_empty() {
+            return beside;
+        }
+        [(1, 1), (1, -1), (-1, 1), (-1, -1)].iter().filter_map(|&(dx, dz)| step(c + Point2D::new(dx, dz))).collect()
+    };
+    let mut sheer: HashSet<Point2D> = HashSet::default();
+    let mut dips: HashSet<Point2D> = HashSet::default();
+    for &c in &posts {
+        let s = steps(c);
+        if s.is_empty() {
+            continue;
+        }
+        if s.iter().all(|d| d.abs() >= 2) {
+            sheer.insert(c);
+        } else if s.contains(&1) {
+            dips.insert(c);
+        }
+    }
+    for c in long_runs(&sheer, SLOPE_MIN_RUN) {
+        fences.remove(&c);
+    }
+    // A post left alone between two dropped stretches goes with them.
+    for &c in &posts {
+        if CARDINALS_2D.iter().all(|d| !fences.contains(&(c + *d)) && !solid(c + *d)) {
+            fences.remove(&c);
+        }
+    }
+    long_runs(&dips, SLOPE_MIN_RUN).into_iter().filter(|c| fences.contains(c)).collect()
+}
+
+/// The cells of `cells` in connected runs of at least `min`.
+fn long_runs(cells: &HashSet<Point2D>, min: usize) -> Vec<Point2D> {
+    let mut seen: HashSet<Point2D> = HashSet::default();
+    let mut out = Vec::new();
+    for &s in cells {
+        if !seen.insert(s) {
+            continue;
+        }
+        let mut run = vec![s];
+        let mut i = 0;
+        while i < run.len() {
+            for d in CARDINALS_2D {
+                let n = run[i] + d;
+                if cells.contains(&n) && seen.insert(n) {
+                    run.push(n);
+                }
+            }
+            i += 1;
+        }
+        if run.len() >= min {
+            out.extend(run);
+        }
+    }
+    out
+}
+
 /// The cells of `walls` to drop so its diagonal runs are one block thick: a
 /// cell where the wall turns (two wall neighbours at right angles, no more),
 /// in the crook of a step (the cell across the turn is outside the garden, its
@@ -944,6 +1073,63 @@ mod tests {
         assert_eq!(owners[&Point2D::new(6, 4)], 1);
         assert_eq!(owners[&Point2D::new(5, 2)], 2);
         assert!(dead_zones(&gardens, &blocked, &street).is_empty());
+    }
+
+    #[test]
+    fn fences_fit_the_ground_outside() {
+        // A garden at height 10 (x 0..20, z 0..8), its edge all posts. North
+        // of it (z < 0) the ground is level at x < 5, two up at x 5..10, one
+        // up at x 10..15, and one up in a single bump at x = 17.
+        let owners = garden_owners(&[garden(0, (0..20).flat_map(|x| (0..8).map(move |z| (x, z))))]);
+        let line: HashSet<Point2D> =
+            owners.keys().copied().filter(|c| c.x == 0 || c.x == 19 || c.y == 0 || c.y == 7).collect();
+        let height = |c: Point2D| {
+            Some(match (c.y < 0, c.x) {
+                (true, 5..=9) => 12,
+                (true, 10..=14 | 17) => 11,
+                _ => 10,
+            })
+        };
+        let north = |f: &HashSet<Point2D>| (0..20).filter(|&x| f.contains(&Point2D::new(x, 0))).collect::<Vec<i32>>();
+        let mut fences = line.clone();
+        let raised = fit_to_slopes(&owners, &mut fences, &HashSet::default(), &height, &|_| false);
+        assert_eq!(north(&fences), (0..5).chain(10..20).collect::<Vec<_>>());
+        assert_eq!(north(&raised), (10..15).collect::<Vec<_>>());
+        assert_eq!(raised.len(), 5);
+        assert_eq!(fences.len(), line.len() - 5);
+        // A garden wall stays as it is.
+        let mut fences = line.clone();
+        assert!(fit_to_slopes(&owners, &mut fences, &line, &height, &|_| false).is_empty());
+        assert_eq!(fences, line);
+    }
+
+    #[tokio::test]
+    async fn town_wall_needs_no_fence_but_a_gate_does() {
+        use crate::geometry::Rect3D;
+        let area = Rect3D { origin: Point3D::new(0, 0, 0), size: Point3D::new(40, 128, 40) };
+        let mut editor = World::synthetic(area, 64).get_offline_editor();
+        // A garden (x 5..25, z 5..15) under the town wall at z = 4: solid wall
+        // at x 5..12, a walkway overhanging open ground at x 12..18, a gate
+        // at x 18..25.
+        let g = garden(1, (5..25).flat_map(|x| (5..15).map(move |z| (x, z))));
+        let h = editor.world().get_ocean_floor_height_at(Point2D::new(5, 5)).unwrap();
+        let stone = "minecraft:stone_bricks".into();
+        for x in 5..25 {
+            let claim = if x < 18 { BuildClaim::Wall } else { BuildClaim::Gate };
+            editor.world_mut().claim(Point2D::new(x, 4), claim);
+            for y in h..h + 8 {
+                if x < 12 || y >= h + 5 {
+                    editor.place_block(&stone, Point3D::new(x, y, 4)).await;
+                }
+            }
+        }
+        let gardens = vec![g];
+        let fences = plan_fences(&editor, &gardens, &garden_owners(&gardens), &[]);
+        let row: Vec<i32> = (5..25).filter(|&x| fences.contains(&Point2D::new(x, 5))).collect();
+        // The west side's line ends against the wall at x = 5; the fence under
+        // the walkway and gate reaches one post along the wall to meet it.
+        assert_eq!(row, std::iter::once(5).chain(11..25).collect::<Vec<_>>());
+        assert!((5..25).all(|x| fences.contains(&Point2D::new(x, 14))), "the open side stays fenced");
     }
 
     #[test]

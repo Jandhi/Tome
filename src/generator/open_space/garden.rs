@@ -58,10 +58,13 @@ pub enum GardenLayout {
 /// makes it a closed walled garden (see [`roll_walled`]); `walls` is every
 /// fence cell in town built as wall instead ([`plots::plan_walls`]: a walled
 /// garden's own line and any fence it shares with one), so where a wall and a
-/// fence would meet on one line the wall wins. Returns the layout, the rare
+/// fence would meet on one line the wall wins. `raised` is every post that
+/// stands on ground banked up a block, level with higher ground outside
+/// ([`plots::fit_fences_to_slopes`]). Returns the layout, the rare
 /// feature built (if any) and whether it was walled.
 ///
 /// [`plots::plan_walls`]: crate::generator::city_houses::plots::plan_walls
+/// [`plots::fit_fences_to_slopes`]: crate::generator::city_houses::plots::fit_fences_to_slopes
 #[allow(clippy::too_many_arguments)]
 pub async fn furnish_garden(
     editor: &Editor,
@@ -79,6 +82,7 @@ pub async fn furnish_garden(
     layout: Option<GardenLayout>,
     walled: bool,
     walls: &HashSet<Point2D>,
+    raised: &HashSet<Point2D>,
     rng: &mut RNG,
 ) -> (GardenLayout, Option<String>, bool) {
     // A scarecrow guards the culture's own crops.
@@ -267,6 +271,21 @@ pub async fn furnish_garden(
                 continue;
             }
         }
+        // In a dip: bank the ground up a block with more of the same, so the
+        // higher ground outside seems to run on under the fence.
+        let h = if raised.contains(&c) {
+            let ground = editor
+                .current_block_id(Point3D::new(c.x, h - 1, c.y))
+                .filter(|b| !b.is_air() && !b.is_water())
+                .map_or("minecraft:dirt".to_string(), |b| b.as_str().to_string());
+            if ground.ends_with("grass_block") {
+                put_forced(editor, c.x, h - 1, c.y, "minecraft:dirt").await;
+            }
+            put_forced(editor, c.x, h, c.y, &ground).await;
+            h + 1
+        } else {
+            h
+        };
         put(editor, c.x, h, c.y, &post).await;
         if !lantern_done {
             let f = |dx: i32, dz: i32| fence_set.contains(&(c + Point2D::new(dx, dz)));

@@ -2180,12 +2180,15 @@ pub async fn generate_settlement_with(
                 .map(|g| crate::generator::open_space::roll_walled(&garden_style, area(g), &mut garden_rng))
                 .collect();
             let walls = crate::generator::city_houses::plots::plan_walls(&gardens, &owners, &mut fences, &walled_by);
+            let posts = fences.len();
+            let raised = crate::generator::city_houses::plots::fit_fences_to_slopes(editor.world(), &owners, &mut fences, &walls);
+            println!("Garden fences: {} posts dropped on sheer steps, {} raised out of dips, of {posts}", posts - fences.len(), raised.len());
             let (mut walled_n, mut big_n, mut walled_big) = (0, 0, 0);
             for (i, g) in gardens.iter().enumerate() {
                 let area = area(g);
                 let kit = crate::generator::open_space::GardenKit::with_palette(&house_palettes[g.house], &data.materials, &theme);
                 let (_, _, walled) = crate::generator::open_space::furnish_garden(
-                    &*editor, i, &g.cells, g.building, g.into, &g.gates, &g.doors, &owners, &fences, &theme, &garden_style, &kit, None, walled_by[i], &walls, &mut garden_rng,
+                    &*editor, i, &g.cells, g.building, g.into, &g.gates, &g.doors, &owners, &fences, &theme, &garden_style, &kit, None, walled_by[i], &walls, &raised, &mut garden_rng,
                 ).await;
                 let big = area >= garden_style.walled.big_house_area;
                 walled_n += walled as usize;
