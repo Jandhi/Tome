@@ -1,6 +1,7 @@
 {
     "id" : "white_wool",
     "connections" : {
+        "charred" : "light_gray_wool",
         "more_worn" : "white_concrete"
     },
     "blocks" : {

@@ -1,6 +1,6 @@
 {
     "id" : "dark_prismarine",
-    "connections" : {},
+    "connections" : { "charred" : "deepslate_tiles" },
     "blocks" : {
         "block" : "minecraft:dark_prismarine",
         "stairs" : "minecraft:dark_prismarine_stairs",

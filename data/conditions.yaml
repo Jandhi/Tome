@@ -14,12 +14,16 @@ erosion:
 erosion_default: 0.7
 
 # How readily each material group burns in a burnt house, 0 (never) to 1.
-# Timber and planks go, plaster and wool nearly all; stone stands, sooted.
+# Planks go first and plaster with them; stone stands until the fire is hot
+# enough to bring it down. `burn_frame` is the timber frame's own rate: thick
+# posts and beams char long before they burn through, so they outlast the
+# walls between them.
 burn:
   wood: 1.0
   flowers: 1.0
   misc: 0.9
   ground: 0.2
   stone: 0.0
+burn_frame: 0.6
 # Blocks of no material that aren't obviously cloth or stone.
 burn_default: 0.8

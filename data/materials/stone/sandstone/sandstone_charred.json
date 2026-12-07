@@ -1,0 +1,7 @@
+{
+    "id" : "sandstone_charred",
+    "connections" : {},
+    "blocks" : {
+        "block" : { "minecraft:coal_block" : 0.4, "minecraft:gray_terracotta" : 0.6 }
+    }
+}

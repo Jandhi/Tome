@@ -100,6 +100,8 @@ pub struct ConditionData {
     pub erosion_default: f32,
     /// How readily each material group burns (`0..=1`), for burnt houses.
     pub burn: std::collections::BTreeMap<String, f32>,
+    /// The timber frame's own burn rate: it chars long before it burns through.
+    pub burn_frame: f32,
     /// For blocks of no material that aren't obviously cloth or stone.
     pub burn_default: f32,
 }

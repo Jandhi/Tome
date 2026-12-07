@@ -288,9 +288,9 @@ one (a settlement run prints a note when that happens).
   blocks, cobwebs, vines, grass at the wall foot) and stays lived in; `ruin`
   collapses (a noise cut from the top, notches, breaches, most furniture
   gone, rubble, weathered after) and has no NPCs; `burnt` is gutted by fire
-  (timber, plaster and wool gone by each material's burn rate, the stone shell
-  charred and sooted, ash and dead campfires, nothing grown back) and has no
-  NPCs. Aged unless pinned in `--houses`;
+  (worst where it started: planks, plaster and roof gone, a charred frame and
+  sooted, broken-down masonry left, ash and fallen beams, nothing grown back)
+  and has no NPCs. Aged unless pinned in `--houses`;
   a town rolls it from its district's vibe (docs/plans/district_vibes.md).
 - `dormers` (on for medieval unless pinned `false`) asks for gable dormers (a plastered face with a two-high
   window under a small pitched roof) on the eaves of `{ gable: stairs }` and

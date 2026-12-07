@@ -1,7 +1,9 @@
 {
     "id" : "dripstone_block",
-    "connections" : {},
+    "connections" : { "charred" : "sandstone_charred" },
     "blocks" : {
-        "block" : "minecraft:dripstone_block"
+        "block" : "minecraft:dripstone_block",
+        "stairs" : "minecraft:mud_brick_stairs",
+        "slab" : "minecraft:mud_brick_slab"
     }
 }

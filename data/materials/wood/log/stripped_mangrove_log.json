@@ -1,6 +1,6 @@
 {
     "id" : "stripped_mangrove_log",
-    "connections" : { "charred" : "dark_oak_log" },
+    "connections" : { "charred" : "scorched_log" },
     "blocks" : {
         "block" : "minecraft:stripped_mangrove_log",
         "shelf" : "minecraft:mangrove_shelf"

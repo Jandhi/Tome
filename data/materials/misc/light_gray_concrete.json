@@ -1,0 +1,7 @@
+{
+    "id" : "light_gray_concrete",
+    "connections" : { "charred" : "gray_concrete" },
+    "blocks" : {
+        "block" : "minecraft:light_gray_concrete"
+    }
+}

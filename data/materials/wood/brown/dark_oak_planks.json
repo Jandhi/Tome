@@ -1,7 +1,6 @@
 {
     "id" : "dark_oak_planks",
     "connections" : {
-        "charred" : "polished_blackstone",
         "lighter" : "spruce_planks"
     },
     "blocks" : {

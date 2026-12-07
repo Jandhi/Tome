@@ -1,6 +1,6 @@
 {
     "id" : "oak_log",
-    "connections" : { "charred" : "dark_oak_log" },
+    "connections" : { "charred" : "scorched_log" },
     "blocks" : {
         "block" : "minecraft:oak_log",
         "shelf" : "minecraft:oak_shelf"

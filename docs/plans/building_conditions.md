@@ -110,40 +110,46 @@ bushes.
 
 ## Burnt: gutted by fire
 
-`condition/burnt.rs`. Where a ruin crumbles evenly, fire takes what burns.
-One severity per house (`0.45..=1`) sets how far the fire got.
+`condition/burnt.rs`. Where a ruin crumbles evenly, a fire starts somewhere and
+spreads, so one end of a house may be gutted while the other is only
+smoke-stained. One severity per house (`0.45..=1`) sets how far it got.
 
-1. **Fire.** Each block burns when its material group's `burn` rate
+1. **Heat.** The fire starts at a random indoor spot. Heat is severity × (1
+   there, falling to 0.45 at the farthest corner, plus up to 0.3 up the house,
+   since fire climbs), plus noise. Every later step reads it.
+2. **Fire.** A block burns when its material group's `burn` rate
    (`data/conditions.yaml`: wood and flowers 1, plaster and wool 0.9, ground
-   0.2, stone 0; cloth and straw of no material 1, stone-ish names 0, the rest
-   0.8) times the heat at it passes 0.3. Heat is severity × (0.55 + 0.45 ×
-   height up the house), since fire climbs, plus noise. The roof falls in most
-   columns whatever its tiles, because its timbers burn; upper floors burn
-   through; the ground floor's slab and everything below stay.
-2. **Contents.** Furniture burns except stone and iron pieces (furnaces,
-   cauldrons, anvils, grindstones, stonecutters); lights, glass, beds and
-   wooden doors go.
-3. **Rubble and support.** A tenth of what fell, but only what doesn't burn
-   (roof tiles, stone; timber goes to ash), lands one high on the surface
-   below as charred pieces (the material's last charred step as a slab or
-   stair, else coal, blackstone, gravel, cobbled deepslate). The ruin's
-   support check then removes anything left hanging.
-4. **Char and soot**, along a new one-way `charred` material link (validated
-   at load like the others):
-   - planks → dark oak planks → polished blackstone;
-   - logs → dark oak log → basalt;
-   - stone bricks → deepslate bricks → polished blackstone bricks;
+   0.2, stone and fired clay 0) times its heat passes 0.45. The timber frame
+   has its own lower rate (`burn_frame`), so a charred skeleton outlasts the
+   walls between it, and the lowest rows of a wall burn least. The roof falls
+   with its timbers whatever its tiles, and leftover scraps of it go too.
+   Masonry never burns, but where it was hottest the tops of the walls come
+   down, like a ruin's. The ground floor's slab and everything below stay.
+3. **Contents.** Furniture near the fire burns except stone and iron pieces
+   (furnaces, cauldrons, anvils, grindstones, stonecutters), and glass breaks;
+   lights, beds, banners and wooden doors go everywhere.
+4. **Rubble and support.** A share of the fallen masonry and tiles lands as
+   charred pieces on the surface below, never perched on a standing wall;
+   timber goes to ash. The ruin's support check then removes anything left
+   hanging.
+5. **Char and soot**, along a one-way `charred` material link (validated at
+   load like the others), further along the hotter it was:
+   - logs → scorched (stripped dark oak, mangrove) → charred (dark oak) →
+     ashen (pale oak, acacia), as `_wood` blocks so no pale cut end shows;
+   - planks → dark oak planks;
+   - white wool and concrete → light grey → grey;
+   - sandstone → dripstone → dark terracotta with charcoal;
+   - stone bricks, bricks → deepslate bricks → polished blackstone bricks;
    - cobblestone, stone, tuff → cobbled deepslate → blackstone;
-   - sandstone → dripstone block.
+   - dark prismarine → deepslate tiles.
 
-   Surviving timber is charred through, mostly to the last step. Stone takes
-   a soot score: a base, severity, more up the walls, a plume streaking up
-   from every opening (the rows above it, a column either side) and patchy
-   noise, cut at 0.5 and 0.75.
-5. **Ash.** Grey and light grey carpet on a third of the floors now open to
-   the sky, and 1–2 dead campfires, one sometimes still smoking in a hot
-   fire. There is no weathering, moss, grass, vines or cobwebs: the fire is
-   recent.
+   On timber, charcoal (coal blocks) shows only where the frame burnt through.
+   Soot on masonry and plaster is heavier over every opening, and lone cells
+   are smoothed away so it forms patches.
+6. **Debris** on the indoor floors now open to the sky: fallen beams,
+   drifts of grey and light grey ash (carpet), and 1-2 campfires, one still
+   smoking after a hot fire. There is no weathering, moss, grass, vines or
+   cobwebs: the fire is recent.
 
 The check is the ruin's (`check_ruin`): nothing floating, no rubble outside
 the plot.
