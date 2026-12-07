@@ -16,6 +16,8 @@ pub struct LoadedData {
     pub furniture : FurnitureData,
     pub paint_palettes : HashMap<PaintPaletteId, PaintPalette>,
     pub npc_data : NpcData,
+    /// Building conditions' odds and rates (`data/conditions.yaml`).
+    pub conditions : crate::generator::buildings_v2::condition::ConditionData,
 }
 
 impl LoadedData {
@@ -45,6 +47,7 @@ impl LoadedData {
             furniture: FurnitureData::load()?,
             paint_palettes,
             npc_data,
+            conditions: load_yaml("conditions.yaml")?,
         })
     }
 }

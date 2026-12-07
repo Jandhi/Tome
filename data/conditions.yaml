@@ -1,0 +1,14 @@
+# Building conditions (docs/plans/building_conditions.md).
+#
+# How fast each material group erodes in a ruin, 0 (never) to 1 (fastest).
+# A group is the material's folder under data/materials/. The ruin's cut
+# surface reaches deeper into fast-eroding blocks: rotten timber and planks
+# go first, plaster and wool next, stone stands longest.
+erosion:
+  wood: 1.0
+  flowers: 1.0
+  misc: 0.7
+  ground: 0.5
+  stone: 0.25
+# Blocks that belong to no material (glass, trim, furniture).
+erosion_default: 0.7

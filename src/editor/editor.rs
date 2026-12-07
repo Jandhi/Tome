@@ -30,6 +30,9 @@ pub struct Editor {
     /// While `Some`, every placement's build-area-local cell is appended
     /// (see `start_recording` / `stop_recording`).
     recording: RefCell<Option<Vec<Point3D>>>,
+    /// Like `recording`, but for a whole house (`start_house_log`), so it runs
+    /// alongside the per-stage recordings inside `build_house`.
+    house_log: RefCell<Option<Vec<Point3D>>>,
     /// The owner every placement is tagged with while `Some` (a house, so a
     /// close-up can leave the neighbours out; see `set_owner`).
     owner: std::cell::Cell<Option<u32>>,
@@ -57,8 +60,22 @@ impl Editor {
         self.recording.borrow_mut().take().unwrap_or_default()
     }
 
+    /// Start collecting every placement's cell until `stop_house_log`,
+    /// independently of `start_recording` (a restart drops the old list).
+    pub fn start_house_log(&self) {
+        *self.house_log.borrow_mut() = Some(Vec::new());
+    }
+
+    /// The cells placed since `start_house_log` (empty if not logging).
+    pub fn stop_house_log(&self) -> Vec<Point3D> {
+        self.house_log.borrow_mut().take().unwrap_or_default()
+    }
+
     fn record(&self, point: Point3D) {
         if let Some(log) = self.recording.borrow_mut().as_mut() {
+            log.push(point);
+        }
+        if let Some(log) = self.house_log.borrow_mut().as_mut() {
             log.push(point);
         }
         match self.owner.get() {
@@ -92,6 +109,7 @@ impl Editor {
             block_updates: RefCell::new(true),
             block_cache: RefCell::new(HashMap::default()),
             recording: RefCell::new(None),
+            house_log: RefCell::new(None),
             owner: std::cell::Cell::new(None),
             owners: RefCell::new(HashMap::default()),
             world,

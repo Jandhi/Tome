@@ -28,6 +28,7 @@
 //! | `engawa`, `jetty` | `engawa`, `jetty`: the culture's chances |
 //! | `knee_wall`, `tall_top_floor` | not drawn: off |
 //! | `weathering` | not drawn: `heavy` |
+//! | `condition` | not drawn: `aged` (towns will roll it by district wealth) |
 //! | `dormers`, `roof_trim` | not drawn: on for medieval, off otherwise (`Culture::roof_detail`; gable roofs only, dormers need a stair or double pitch and a long enough eave) |
 //! | `timber` | `timber` (medieval; plain elsewhere) |
 //! | `cellar` | `cellar`: the size class's chance and a uniform theme |
@@ -64,6 +65,7 @@
 //! knee_wall: false
 //! tall_top_floor: false
 //! weathering: heavy
+//! condition: aged
 //! dormers: true
 //! roof_trim: true
 //! timber: { decorated: { spacing: 3 } }
@@ -142,6 +144,10 @@ pub struct HouseSpec {
     /// Open = heavy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weathering: Option<super::walls::Weathering>,
+    /// How well kept the house is (`new`, `aged`, `decrepit`, `ruin`; see
+    /// `condition`). Open = aged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<super::condition::Condition>,
     /// Gable dormers on the eaves of stair- and double-pitch gable roofs,
     /// wherever a slope is deep and clear enough (`roof::dormer`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -333,6 +339,7 @@ impl HouseSpec {
             knee_wall: Some(bctx.knee_wall),
             tall_top_floor: Some(bctx.tall_top_floor),
             weathering: Some(bctx.weathering),
+            condition: Some(bctx.condition),
             dormers: Some(bctx.dormers),
             roof_trim: Some(bctx.roof_trim),
             timber: Some(house.timber_pattern),
@@ -629,6 +636,7 @@ pub fn resolve(spec: &HouseSpec, seed: HouseSeed, plot_bounds: Rect2D, data: &Lo
     bctx.knee_wall = spec.knee_wall.unwrap_or(false);
     bctx.tall_top_floor = spec.tall_top_floor.unwrap_or(false);
     bctx.weathering = spec.weathering.unwrap_or_default();
+    bctx.condition = spec.condition.unwrap_or_default();
     if let Some(d) = spec.dormers { bctx.dormers = d; }
     if let Some(t) = spec.roof_trim { bctx.roof_trim = t; }
     bctx.timber_pattern = spec.timber;

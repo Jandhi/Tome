@@ -125,6 +125,9 @@ const MOISTURE_CLIMATE: f32 = 3.0;
 const DRY_HEIGHT: f32 = 0.12;
 const DRY_FROM: f32 = 0.5;
 const DRY_SKY: f32 = 0.06;
+/// Wetness of a cell rain falls straight onto (a ruin's floors and wall tops
+/// once its roof is gone), in place of the open-sky drying.
+const RAIN_WET: f32 = 0.35;
 
 /// Baseline noise: frequency (per block, stretched vertically so patches run
 /// a little taller than wide), the noise band it ramps over, and its ceiling.
@@ -343,6 +346,9 @@ struct Boosts {
     /// Added to every cell's wear and wetness: how exposed the cells are
     /// beyond a house wall under eaves (0 for a house).
     exposure: f32,
+    /// Cells rain falls straight onto (a ruin open to the sky): wetter by
+    /// `RAIN_WET` instead of drying under open sky.
+    rain: HashSet<Point3D>,
 }
 
 impl Boosts {
@@ -483,7 +489,7 @@ impl WeatherField {
             + WET_NOISE * n
             + moisture * (self.damp(p) + DRIP_WET_SHARE * boosts.drip.get(&p).copied().unwrap_or(0.0))
             - DRY_HEIGHT * smoothstep(DRY_FROM, 1.0, frac)
-            - if open_sky { DRY_SKY } else { 0.0 };
+            + if boosts.rain.contains(&p) { RAIN_WET } else if open_sky { -DRY_SKY } else { 0.0 };
         let jitter = (hash01(self.seed.wrapping_add(4), p.x, p.y, p.z) - 0.5) * 2.0 * JITTER;
         (self.age * raw.clamp(-1.0, 1.0) + jitter * self.age.min(1.0)).clamp(-1.0, 1.0)
     }
@@ -608,14 +614,18 @@ impl<'a> RampIndex<'a> {
 
 /// Weather the house's exterior `shell` (build-area local cells placed by its
 /// foundation, walls, frame, roof, veranda and openings), starting from the
-/// biome's `base_wet` (`Climate::base_wetness`). Returns the pattern counts
-/// and every shell cell's scores.
+/// biome's `base_wet` (`Climate::base_wetness`). `scale` multiplies the
+/// house's age (its condition: 1 for an aged house); `rained` are cells rain
+/// falls straight onto (a ruin's), which come out wetter. Returns the pattern
+/// counts and every shell cell's scores.
 pub async fn weather_house(
     ctx: &mut BuildCtx<'_>,
     walls: &WallSegments,
     level: Weathering,
+    scale: f32,
     base_wet: f32,
     shell: &[Point3D],
+    rained: &HashSet<Point3D>,
 ) -> WeatheringOutput {
     if level == Weathering::None {
         return WeatheringOutput::default();
@@ -624,9 +634,10 @@ pub async fn weather_house(
         return WeatheringOutput::default();
     };
     let seed = ctx.rng.next_i64() as u32;
-    let boosts = Boosts::from_walls(walls, seed);
+    let mut boosts = Boosts::from_walls(walls, seed);
+    boosts.rain = rained.clone();
     let editor: &Editor = &*ctx.editor;
-    let field = WeatherField { age: house_age(level, seed), ..WeatherField::new(level, seed, ground_y, base_wet) };
+    let field = WeatherField { age: house_age(level, seed) * scale, ..WeatherField::new(level, seed, ground_y, base_wet) };
     weather(editor, &ctx.data.materials, &mut *ctx.rng, field, &boosts, shell).await
 }
 
