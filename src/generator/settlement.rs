@@ -1389,6 +1389,10 @@ pub async fn generate_settlement_with(
     let lot_ring: Vec<crate::generator::city_houses::plots::Ring> =
         sub_blocks.iter().map(|l| ring_map.ring_of(l)).collect();
     let mut placed_houses: Vec<crate::generator::city_houses::plots::PlacedHouse> = Vec::new();
+    // The cells just outside every house's ground-floor doors: once roads,
+    // gardens and verges are all laid, any slab left there is cleared (a road or
+    // path slab at the sill makes a half-block lip in the doorway).
+    let mut door_fronts: Vec<Point3D> = Vec::new();
     // Each placed house's palette, by `placed_houses` index: its garden builds from it.
     let mut house_palettes: Vec<crate::generator::materials::Palette> = Vec::new();
     // One plot per lot, shared by both passes below so houses never overlap.
@@ -1810,6 +1814,7 @@ pub async fn generate_settlement_with(
                         match build_house(&mut bctx_editor, footprint, &bctx, plot_bounds).await {
                             Ok(mut output) => {
                                 let (ramp_cells, entrances) = crate::generator::city_houses::plots::door_cells(&output);
+                                door_fronts.extend(crate::generator::buildings_v2::exterior::door_front_cells(&output.wall_segs));
                                 // Record the house's decisions, footprint relative
                                 // to its own bounds (reads only, draws nothing).
                                 let built_spec = HouseSpec::resolved(
@@ -2274,6 +2279,8 @@ pub async fn generate_settlement_with(
     // Count plaza employment for the jobs summary: a stall is any scene with a
     // `Worker` slot (market vendors), a stage is a `Performance` scene, and its
     // performer slots are the per-stage cast. Onlookers/browsers aren't jobs.
+    let door_slabs = crate::generator::buildings_v2::exterior::clear_door_slabs(&*editor, &door_fronts).await;
+    println!("Cleared {door_slabs} slabs from house doorways");
     report.lap(&mut stage_t, "decoration");
     let (market_stall_count, stage_count, performer_slot_count) = {
         use crate::generator::population::{SceneKind, SlotRole};
