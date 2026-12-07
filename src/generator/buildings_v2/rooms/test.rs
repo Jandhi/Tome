@@ -2233,6 +2233,60 @@ async fn pipeline_invariants_property_test_engawa() {
     );
 }
 
+/// The block checks (`check_block_invariants`) see what they guard against: a
+/// built hall passes, then a solid block over its top stair step fails (e),
+/// and glass behind one of its ladders fails (f).
+#[tokio::test]
+async fn block_invariants_catch_blocked_stair_and_ladder_window() {
+    use crate::editor::World;
+    use crate::geometry::Rect3D;
+    use crate::generator::data::LoadedData;
+    use crate::generator::buildings_v2::floors::StairKind;
+    use crate::generator::buildings_v2::roof::RoofStyle;
+    use crate::generator::buildings_v2::roof::gable::GablePitch;
+    use crate::generator::buildings_v2::{BuildCtx, BuildingContext, Culture, build_house};
+    use super::check_block_invariants;
+
+    let build_area = Rect3D::from_points(Point3D::new(0, 0, 0), Point3D::new(255, 127, 255));
+    let bounds = Rect2D::from_points(Point2D::new(64, 64), Point2D::new(191, 191));
+    let data = LoadedData::load().expect("Failed to load data");
+    let palette = data.palettes.get(&Culture::Medieval.palette_id()).expect("palette").clone();
+
+    // Sweep seeds for a hall with both a stair flight and a ladder.
+    for seed in 0..200i64 {
+        let world = World::synthetic(build_area, 64);
+        let mut editor = world.get_offline_editor();
+        let mut rng = RNG::new(seed);
+        let plot = Plot::fully_usable(bounds);
+        let Some(footprint) = generate_footprint(&mut rng, &plot, &SizeClass::Hall) else { continue };
+        let bctx = BuildingContext::new(Culture::Medieval, SizeClass::Hall, RoofStyle::Gable(GablePitch::Double));
+        let mut ctx = BuildCtx::new(&mut editor, &data, &palette, &mut rng);
+        let house = build_house(&mut ctx, footprint, &bctx, bounds).await.expect("build_house");
+        let ladder = house.floor_plan.stairwells.iter().find(|sw| sw.kind == StairKind::Ladder);
+        let stair = house.floor_plan.stairwells.iter().find(|sw| sw.kind != StairKind::Ladder);
+        let (Some(ladder), Some(stair)) = (ladder.cloned(), stair.cloned()) else { continue };
+        let (frame, plan) = (&house.frame, &house.floor_plan);
+        assert!(check_block_invariants(&editor, frame, plan).is_ok());
+
+        let (top, y) = *stair.steps(frame.floor_y(stair.floor)).last().unwrap();
+        let above = Point3D::new(top.x, y + 1, top.y);
+        let was = editor.get_cached_block(above);
+        editor.place_block_forced(&"minecraft:stone".into(), above).await;
+        let err = check_block_invariants(&editor, frame, plan).expect_err("blocked stair top passed");
+        assert!(err.contains("invariant (e)"), "{err}");
+        editor.place_block_forced(&was.unwrap_or_else(|| "minecraft:air".into()), above).await;
+
+        let cell = ladder.positions[0];
+        let wall = cell - Point2D::from(ladder.direction);
+        let y = frame.floor_y(ladder.floor) + 1;
+        editor.place_block_forced(&"minecraft:glass_pane".into(), Point3D::new(wall.x, y, wall.y)).await;
+        let err = check_block_invariants(&editor, frame, plan).expect_err("ladder window passed");
+        assert!(err.contains("invariant (f)"), "{err}");
+        return;
+    }
+    panic!("no hall with both a stair and a ladder in 200 seeds");
+}
+
 /// Manor-only offline reproducer for the invariant (a) failure seen in
 /// `walls::test::build_village`. The main property test only covers
 /// Cottage/House/Hall, so Manor regressions slip through. Iterates seeds and

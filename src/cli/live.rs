@@ -28,14 +28,21 @@ pub async fn run_generation_once(full: bool, seed_override: Option<i64>, specs: 
     }
     let mut editor = world.get_editor();
     println!("Generating settlement with seed {}", seed.0);
-    // None → auto-select the culture from the build area's climate.
     let options = SettlementOptions {
         chronicle: full,
         house_specs: specs,
         closeups: out.has(Artifact::Closeups),
         weathering: super::settlement_weathering().unwrap_or_default(),
     };
-    let mut report = generate_settlement_with(&mut editor, seed, None, &options).await;
+    // `--culture` pins one; without it the build area's climate picks.
+    let culture = match super::settlement_culture() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("{e:#}");
+            return;
+        }
+    };
+    let mut report = generate_settlement_with(&mut editor, seed, culture, &options).await;
 
     if let Err(e) = save_and_render_settlement(&editor, seed.0, "live", &run_dir, &mut report, out) {
         log::warn!("Failed to save/render settlement scene in {}: {e:#}", run_dir.display());

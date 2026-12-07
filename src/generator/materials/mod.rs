@@ -1,5 +1,6 @@
 mod material;
 mod feature;
+#[cfg(test)]
 mod test;
 mod placer;
 mod gradient;
