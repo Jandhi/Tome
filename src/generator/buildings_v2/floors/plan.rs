@@ -121,6 +121,22 @@ impl Stairwell {
         Some(p0 + back)
     }
 
+    /// Every stair block of this flight as `(cell, y)`, lowest first, for a
+    /// flight starting on a floor at `base_y` (how `place_stair_blocks` lays
+    /// them: a straight run's `positions[0]` is its flat landing, the other
+    /// kinds climb one block per position). Empty for a ladder.
+    pub fn steps(&self, base_y: i32) -> Vec<(Point2D, i32)> {
+        match self.kind {
+            StairKind::Ladder => Vec::new(),
+            StairKind::Straight => self.positions.iter().skip(1).enumerate()
+                .map(|(i, &p)| (p, base_y + i as i32))
+                .collect(),
+            StairKind::Spiral | StairKind::LShaped => self.positions.iter().enumerate()
+                .map(|(i, &p)| (p, base_y + i as i32))
+                .collect(),
+        }
+    }
+
     pub fn top_approach(&self) -> Option<Point2D> {
         let len = self.positions.len();
         if len < 2 { return None; }
