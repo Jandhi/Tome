@@ -62,11 +62,14 @@ pub enum GardenLayout {
 /// makes it a closed walled garden (see [`roll_walled`]); `walls` is every
 /// fence cell in town built as wall instead ([`plots::plan_walls`]: a walled
 /// garden's own line and any fence it shares with one), so where a wall and a
-/// fence would meet on one line the wall wins. Returns the layout, the rare
-/// feature built (if any), whether it was walled, and the cells its wall
-/// placed (build-area local; empty without one), for the town's weathering.
+/// fence would meet on one line the wall wins. `raised` is every post that
+/// stands on ground banked up a block, level with higher ground outside
+/// ([`plots::fit_fences_to_slopes`]). Returns the layout, the rare feature
+/// built (if any), whether it was walled, and the cells its wall placed
+/// (build-area local; empty without one), for the town's weathering.
 ///
 /// [`plots::plan_walls`]: crate::generator::city_houses::plots::plan_walls
+/// [`plots::fit_fences_to_slopes`]: crate::generator::city_houses::plots::fit_fences_to_slopes
 #[allow(clippy::too_many_arguments)]
 pub async fn furnish_garden(
     editor: &Editor,
@@ -84,6 +87,7 @@ pub async fn furnish_garden(
     layout: Option<GardenLayout>,
     walled: bool,
     walls: &HashSet<Point2D>,
+    raised: &HashSet<Point2D>,
     rng: &mut RNG,
 ) -> (GardenLayout, Option<String>, bool, Vec<Point3D>) {
     // A scarecrow guards the culture's own crops.
@@ -275,6 +279,21 @@ pub async fn furnish_garden(
                 continue;
             }
         }
+        // In a dip: bank the ground up a block with more of the same, so the
+        // higher ground outside seems to run on under the fence.
+        let h = if raised.contains(&c) {
+            let ground = editor
+                .current_block_id(Point3D::new(c.x, h - 1, c.y))
+                .filter(|b| !b.is_air() && !b.is_water())
+                .map_or("minecraft:dirt".to_string(), |b| b.as_str().to_string());
+            if ground.ends_with("grass_block") {
+                put_forced(editor, c.x, h - 1, c.y, "minecraft:dirt").await;
+            }
+            put_forced(editor, c.x, h, c.y, &ground).await;
+            h + 1
+        } else {
+            h
+        };
         put(editor, c.x, h, c.y, &post).await;
         if !lantern_done {
             let f = |dx: i32, dz: i32| fence_set.contains(&(c + Point2D::new(dx, dz)));
@@ -818,7 +837,12 @@ async fn courtyard_wall(
     for &c in fence {
         let Some(h) = world.get_ocean_floor_height_at(c) else { continue; };
         let (ew, ns) = (f(c, 1, 0) || f(c, -1, 0), f(c, 0, 1) || f(c, 0, -1));
-        let links = CARDINALS_2D.iter().filter(|d| fence_set.contains(&(c + **d))).count();
+        // A diagonal step (thinned by `plan_walls`) links like a straight one.
+        let diagonal = [(1, 1), (1, -1), (-1, 1), (-1, -1)]
+            .iter()
+            .filter(|&&(dx, dz)| f(c, dx, dz) && !f(c, dx, 0) && !f(c, 0, dz))
+            .count();
+        let links = CARDINALS_2D.iter().filter(|d| fence_set.contains(&(c + **d))).count() + diagonal;
         let corner = ew && ns;
         let run = if ew { c.x } else { c.y };
         if corner || links <= 1 || run.rem_euclid(4) == 0 {

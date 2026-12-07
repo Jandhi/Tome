@@ -193,7 +193,7 @@ pub async fn run_garden_showcase(
         }
     }
     let owners = garden_owners(&gardens);
-    let fences = super::plots::plan_fences(&editor, &gardens, &owners, &houses);
+    let mut fences = super::plots::plan_fences(&editor, &gardens, &owners, &houses);
     let mut garden_rng = RNG::new(seed).derive();
     // Every third garden walled (every one where the culture always walls),
     // so both boundaries show in each street; decided first, so a wall takes
@@ -206,7 +206,8 @@ pub async fn run_garden_showcase(
         let always = load_style(streets[street].0)?.walled.always;
         walled_by.push(always || counts[street] % 3 == 0);
     }
-    let walls = super::plots::plan_walls(&gardens, &owners, &fences, &walled_by);
+    let walls = super::plots::plan_walls(&gardens, &owners, &mut fences, &walled_by);
+    let raised = super::plots::fit_fences_to_slopes(editor.world(), &owners, &mut fences, &walls);
     let mut per_street = vec![0usize; streets.len()];
     for (i, g) in gardens.iter().enumerate() {
         let street = houses[g.house].lot;
@@ -221,7 +222,7 @@ pub async fn run_garden_showcase(
         per_street[street] += 1;
         let kit = GardenKit::with_palette(&house_palettes[g.house], &data.materials, &theme);
         let (built, special, walled, _wall_cells) = furnish_garden(
-            &editor, i, &g.cells, g.building, g.into, &g.gates, &g.doors, &owners, &fences, &theme, &style, &kit, Some(layout), walled_by[i], &walls, &mut garden_rng,
+            &editor, i, &g.cells, g.building, g.into, &g.gates, &g.doors, &owners, &fences, &theme, &style, &kit, Some(layout), walled_by[i], &walls, &raised, &mut garden_rng,
         )
         .await;
         let wall = if walled { ", walled" } else { "" };
