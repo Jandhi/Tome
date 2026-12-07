@@ -192,7 +192,7 @@ pub async fn run_garden_showcase(
         }
     }
     let owners = garden_owners(&gardens);
-    let fences = super::plots::plan_fences(&editor, &gardens, &owners, &houses);
+    let mut fences = super::plots::plan_fences(&editor, &gardens, &owners, &houses);
     let mut garden_rng = RNG::new(seed).derive();
     // Every third garden walled (every one where the culture always walls),
     // so both boundaries show in each street; decided first, so a wall takes
@@ -205,7 +205,7 @@ pub async fn run_garden_showcase(
         let always = load_style(streets[street].0)?.walled.always;
         walled_by.push(always || counts[street] % 3 == 0);
     }
-    let walls = super::plots::plan_walls(&gardens, &owners, &fences, &walled_by);
+    let walls = super::plots::plan_walls(&gardens, &owners, &mut fences, &walled_by);
     let mut per_street = vec![0usize; streets.len()];
     for (i, g) in gardens.iter().enumerate() {
         let street = houses[g.house].lot;

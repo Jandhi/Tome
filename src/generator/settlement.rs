@@ -2164,7 +2164,7 @@ pub async fn generate_settlement_with(
         let mut os_rng = rng.derive();
         {
             let owners = crate::generator::city_houses::plots::garden_owners(&gardens);
-            let fences = crate::generator::city_houses::plots::plan_fences(&*editor, &gardens, &owners, &placed_houses);
+            let mut fences = crate::generator::city_houses::plots::plan_fences(&*editor, &gardens, &owners, &placed_houses);
             let garden_style = crate::generator::open_space::GardenStyle::for_culture(culture)
                 .unwrap_or_else(|e| panic!("garden style: {e}"));
             garden_style.check().unwrap_or_else(|e| panic!("{e}"));
@@ -2179,7 +2179,7 @@ pub async fn generate_settlement_with(
                 .iter()
                 .map(|g| crate::generator::open_space::roll_walled(&garden_style, area(g), &mut garden_rng))
                 .collect();
-            let walls = crate::generator::city_houses::plots::plan_walls(&gardens, &owners, &fences, &walled_by);
+            let walls = crate::generator::city_houses::plots::plan_walls(&gardens, &owners, &mut fences, &walled_by);
             let (mut walled_n, mut big_n, mut walled_big) = (0, 0, 0);
             for (i, g) in gardens.iter().enumerate() {
                 let area = area(g);

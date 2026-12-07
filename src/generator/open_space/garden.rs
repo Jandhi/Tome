@@ -784,7 +784,12 @@ async fn courtyard_wall(
     for &c in fence {
         let Some(h) = world.get_ocean_floor_height_at(c) else { continue; };
         let (ew, ns) = (f(c, 1, 0) || f(c, -1, 0), f(c, 0, 1) || f(c, 0, -1));
-        let links = CARDINALS_2D.iter().filter(|d| fence_set.contains(&(c + **d))).count();
+        // A diagonal step (thinned by `plan_walls`) links like a straight one.
+        let diagonal = [(1, 1), (1, -1), (-1, 1), (-1, -1)]
+            .iter()
+            .filter(|&&(dx, dz)| f(c, dx, dz) && !f(c, dx, 0) && !f(c, 0, dz))
+            .count();
+        let links = CARDINALS_2D.iter().filter(|d| fence_set.contains(&(c + **d))).count() + diagonal;
         let corner = ew && ns;
         let run = if ew { c.x } else { c.y };
         if corner || links <= 1 || run.rem_euclid(4) == 0 {

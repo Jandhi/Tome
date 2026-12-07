@@ -23,9 +23,13 @@
 //! of its lot behind it (plus its side gap), stepping over door ramps
 //! ([`door_cells`]); outer-ring yards also take the lot's leftover ground, and
 //! a one-cell strip of free ground between two gardens goes to the
-//! lower-numbered one. The settlement claims each garden under the house's own
-//! building id (`World::new_building_id`); what is left goes to the open-space
-//! pass, so the core and middle ring keep their plazas and nooks.
+//! lower-numbered one. Free ground that no street reaches once the gardens
+//! are fenced off (a sliver or yard shut in between gardens, houses and the
+//! town wall, [`dead_zones`]) is shared out to the gardens round it, so the
+//! fences and walls go round it instead of sealing it. The settlement claims
+//! each garden under the house's own building id (`World::new_building_id`);
+//! what is left goes to the open-space pass, so the core and middle ring keep
+//! their plazas and nooks.
 //! `TOME_DEBUG_GARDENS=1` dumps the gardens and density data to `output/`.
 
 use crate::util::{HashMap, HashSet};
@@ -396,7 +400,114 @@ pub fn plan_gardens(world: &World, houses: &[PlacedHouse], lots: &[HashSet<Point
     for (c, gi) in extra {
         gardens[gi].cells.push(c);
     }
+    let blocked = |c: Point2D| steps.contains(&c) || !free(c);
+    let reaches_street = |c: Point2D| {
+        matches!(world.get_claim(c), None | Some(BuildClaim::Path(_) | BuildClaim::PathPlanned(_) | BuildClaim::Gate))
+    };
+    let pockets = dead_zones(&gardens, &blocked, &reaches_street);
+    if !pockets.is_empty() {
+        log::info!(
+            "Gardens: {} pockets of ground no street reaches ({} cells) shared out to the gardens round them",
+            pockets.len(),
+            pockets.iter().map(Vec::len).sum::<usize>(),
+        );
+    }
+    absorb_pockets(&mut gardens, &pockets);
     gardens
+}
+
+/// Hand each pocket's cells to the gardens round it, each cell to the
+/// nearest (a breadth-first flood from all of them at once).
+fn absorb_pockets(gardens: &mut [Garden], pockets: &[Vec<Point2D>]) {
+    let owners = garden_owners(gardens);
+    let mut grown: Vec<Vec<Point2D>> = vec![Vec::new(); gardens.len()];
+    for pocket in pockets {
+        let mut left: HashSet<Point2D> = pocket.iter().copied().collect();
+        let mut queue: std::collections::VecDeque<(Point2D, usize)> = Default::default();
+        for &c in pocket {
+            for d in CARDINALS_2D {
+                if let Some(&gi) = owners.get(&(c + d)) {
+                    queue.push_back((c + d, gi));
+                }
+            }
+        }
+        while let Some((c, gi)) = queue.pop_front() {
+            for d in CARDINALS_2D {
+                let n = c + d;
+                if left.remove(&n) {
+                    grown[gi].push(n);
+                    queue.push_back((n, gi));
+                }
+            }
+        }
+    }
+    for (g, extra) in gardens.iter_mut().zip(grown) {
+        g.cells.extend(extra);
+    }
+}
+
+/// Most cells a dead-zone search floods before calling the ground open.
+const DEAD_ZONE_SEARCH: usize = 4000;
+
+/// Free ground beside the gardens that no street reaches once every garden
+/// cell is shut off (a fence or wall may stand on any of them): each pocket's
+/// cells, sorted. `blocked` is ground no one walks over (buildings, other
+/// claims), `reaches_street` a cell that is a street, a gate or past the
+/// build area. A flood bigger than `DEAD_ZONE_SEARCH` counts as open.
+fn dead_zones(
+    gardens: &[Garden],
+    blocked: &dyn Fn(Point2D) -> bool,
+    reaches_street: &dyn Fn(Point2D) -> bool,
+) -> Vec<Vec<Point2D>> {
+    let garden: HashSet<Point2D> = gardens.iter().flat_map(|g| g.cells.iter().copied()).collect();
+    let mut seeds: Vec<Point2D> = garden
+        .iter()
+        .flat_map(|&c| CARDINALS_2D.iter().map(move |d| c + *d))
+        .filter(|n| !garden.contains(n) && !blocked(*n))
+        .collect();
+    seeds.sort_by_key(|c| (c.x, c.y));
+    seeds.dedup();
+    // Cells already settled: in a dead pocket, or flooded from one that
+    // reached a street (a flood stops early, so only part of its ground).
+    let mut dead: HashSet<Point2D> = HashSet::default();
+    let mut open_ground: HashSet<Point2D> = HashSet::default();
+    let mut pockets = Vec::new();
+    for s in seeds {
+        if dead.contains(&s) || open_ground.contains(&s) {
+            continue;
+        }
+        let mut pocket = vec![s];
+        let mut here: HashSet<Point2D> = HashSet::from_iter([s]);
+        let mut open = false;
+        let mut i = 0;
+        while i < pocket.len() && !open {
+            let c = pocket[i];
+            i += 1;
+            for d in CARDINALS_2D {
+                let n = c + d;
+                if garden.contains(&n) || here.contains(&n) {
+                    continue;
+                }
+                if reaches_street(n) || open_ground.contains(&n) {
+                    open = true;
+                }
+                if blocked(n) {
+                    continue;
+                }
+                here.insert(n);
+                pocket.push(n);
+            }
+            open |= pocket.len() > DEAD_ZONE_SEARCH;
+        }
+        if open {
+            open_ground.extend(pocket);
+        } else {
+            dead.extend(pocket.iter().copied());
+            pocket.sort_by_key(|c| (c.x, c.y));
+            pockets.push(pocket);
+        }
+    }
+    pockets
 }
 
 /// Cell -> index into `gardens`, for telling neighbouring gardens apart.
@@ -704,7 +815,57 @@ pub fn plan_fences(editor: &Editor, gardens: &[Garden], owners: &HashMap<Point2D
 /// shared line between them), so a wall and a fence never run side by side
 /// or meet on one line; the wall wins. `walled[i]` says whether garden `i` is
 /// walled.
-pub fn plan_walls(gardens: &[Garden], owners: &HashMap<Point2D, usize>, fences: &HashSet<Point2D>, walled: &[bool]) -> HashSet<Point2D> {
+///
+/// Walls are full blocks, and two touching only at a corner already shut a
+/// gap, so a wall's diagonal staircases are thinned (`thin_wall_steps`): the
+/// cells dropped leave `fences` too and join the garden inside.
+pub fn plan_walls(gardens: &[Garden], owners: &HashMap<Point2D, usize>, fences: &mut HashSet<Point2D>, walled: &[bool]) -> HashSet<Point2D> {
+    let mut walls = wall_cells(gardens, owners, fences, walled);
+    for c in thin_wall_steps(owners, &walls, fences) {
+        walls.remove(&c);
+        fences.remove(&c);
+    }
+    walls
+}
+
+/// The cells of `walls` to drop so its diagonal runs are one block thick: a
+/// cell where the wall turns (two wall neighbours at right angles, no more),
+/// in the crook of a step (the cell across the turn is outside the garden, its
+/// other two neighbours inside), on a step (one of the two neighbours turns
+/// too, so a plain corner of a garden keeps its block). A cell that one of
+/// `fences` runs into stays: a fence only joins a block beside it. Taken in
+/// order, so a staircase loses every other cell.
+fn thin_wall_steps(owners: &HashMap<Point2D, usize>, walls: &HashSet<Point2D>, fences: &HashSet<Point2D>) -> Vec<Point2D> {
+    // Steps are told by the whole line, not what is left of it: dropping one
+    // step's cell must not hide the next.
+    let line = walls;
+    let mut walls = line.clone();
+    let turn = |w: &HashSet<Point2D>, c: Point2D| -> Option<(Point2D, Point2D)> {
+        let n: Vec<Point2D> = CARDINALS_2D.iter().copied().filter(|d| w.contains(&(c + *d))).collect();
+        (n.len() == 2 && n[0] + n[1] != Point2D::new(0, 0)).then(|| (n[0], n[1]))
+    };
+    let mut sorted: Vec<Point2D> = walls.iter().copied().collect();
+    sorted.sort_by_key(|c| (c.x, c.y));
+    let mut dropped = Vec::new();
+    for c in sorted {
+        let Some(&gi) = owners.get(&c) else { continue };
+        let Some((a, b)) = turn(&walls, c) else { continue };
+        let across = c + a + b;
+        let inside = |p: Point2D| owners.get(&p) == Some(&gi) && !walls.contains(&p) && !fences.contains(&p);
+        if owners.get(&across) == Some(&gi) || !inside(c - a) || !inside(c - b) {
+            continue;
+        }
+        if turn(line, c + a).is_none() && turn(line, c + b).is_none() {
+            continue;
+        }
+        walls.remove(&c);
+        dropped.push(c);
+    }
+    dropped
+}
+
+/// The wall cells of [`plan_walls`] before its diagonals are thinned.
+fn wall_cells(gardens: &[Garden], owners: &HashMap<Point2D, usize>, fences: &HashSet<Point2D>, walled: &[bool]) -> HashSet<Point2D> {
     let mut walls: HashSet<Point2D> = HashSet::default();
     for (gi, g) in gardens.iter().enumerate() {
         if !walled[gi] {
@@ -744,6 +905,96 @@ mod tests {
         // A plain box: behind the middle of its back wall.
         let rects = [Rect2D::new(Point2D::new(0, 0), Point2D::new(7, 5))];
         assert_eq!(behind_back_wall(&rects, Point2D::new(-1, 0)), Some(Point2D::new(-1, 2)));
+    }
+
+    fn garden(house: usize, cells: impl IntoIterator<Item = (i32, i32)>) -> Garden {
+        Garden {
+            house,
+            building: BuildingID(house),
+            ring: Ring::Middle,
+            cells: cells.into_iter().map(|(x, z)| Point2D::new(x, z)).collect(),
+            into: Point2D::new(0, 1),
+            gates: Vec::new(),
+            doors: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn ground_shut_in_by_gardens_is_shared_out() {
+        // A street along z = -1. Gardens 0 (x 0..3) and 1 (x 7..10) run z 0..6,
+        // a row of houses across z = 6. Between them, x 3..7: ground shut in
+        // by a third garden across its mouth (x 3..7, z 0..2) = a dead pocket
+        // (x 3..7, z 2..6). Past x = 10 the ground is open to the street.
+        let mut gardens = vec![
+            garden(0, (0..3).flat_map(|x| (0..6).map(move |z| (x, z)))),
+            garden(1, (7..10).flat_map(|x| (0..6).map(move |z| (x, z)))),
+            garden(2, (3..7).flat_map(|x| (0..2).map(move |z| (x, z)))),
+        ];
+        let blocked = |c: Point2D| c.y >= 6 || c.x < 0 || c.y < -1;
+        let street = |c: Point2D| c.y == -1;
+        let pockets = dead_zones(&gardens, &blocked, &street);
+        assert_eq!(pockets.len(), 1, "{pockets:?}");
+        assert_eq!(pockets[0].len(), 16);
+        absorb_pockets(&mut gardens, &pockets);
+        let owners = garden_owners(&gardens);
+        assert!((3..7).all(|x| (2..6).all(|z| owners.contains_key(&Point2D::new(x, z)))));
+        // Each cell to its nearest garden: the left column to garden 0, the
+        // right to garden 1, the front row to garden 2.
+        assert_eq!(owners[&Point2D::new(3, 4)], 0);
+        assert_eq!(owners[&Point2D::new(6, 4)], 1);
+        assert_eq!(owners[&Point2D::new(5, 2)], 2);
+        assert!(dead_zones(&gardens, &blocked, &street).is_empty());
+    }
+
+    #[test]
+    fn wall_staircases_thin_to_one_block_but_corners_stay() {
+        // A garden whose north-west edge is a staircase wall from (0, 4) up to
+        // (4, 0), plus a plain square corner at the south-west (0, 8).
+        let mut owners: HashMap<Point2D, usize> = HashMap::default();
+        let mut walls: HashSet<Point2D> = HashSet::default();
+        // Staircase: (0,4) (1,4) (1,3) (2,3) (2,2) (3,2) (3,1) (4,1) (4,0).
+        let stair = [(0, 4), (1, 4), (1, 3), (2, 3), (2, 2), (3, 2), (3, 1), (4, 1), (4, 0)];
+        for &(x, z) in &stair {
+            walls.insert(Point2D::new(x, z));
+        }
+        for x in 0..6 {
+            for z in 0..9 {
+                let p = Point2D::new(x, z);
+                // Inside: south-east of the staircase, plus the wall itself.
+                if x + z >= 4 || walls.contains(&p) {
+                    owners.insert(p, 0);
+                }
+            }
+        }
+        // Square corner: (0,8) with (1,8) and (0,7).
+        for p in [(0, 8), (1, 8), (0, 7), (0, 6), (2, 8)] {
+            walls.insert(Point2D::new(p.0, p.1));
+        }
+        let dropped: HashSet<Point2D> = thin_wall_steps(&owners, &walls, &walls).into_iter().collect();
+        assert!(!dropped.contains(&Point2D::new(0, 8)), "a square corner keeps its block");
+        let left: Vec<Point2D> = walls.iter().copied().filter(|c| !dropped.contains(c)).collect();
+        // Thinned cells are the inner ones of each step (x + z == 5), now inside.
+        for c in &dropped {
+            assert_eq!(c.x + c.y, 5, "dropped {c:?}");
+        }
+        // The staircase still shuts the garden: every remaining step touches
+        // the next at least at a corner.
+        let rest: HashSet<Point2D> = left.iter().copied().collect();
+        for &(x, z) in &stair {
+            let p = Point2D::new(x, z);
+            if rest.contains(&p) && p != Point2D::new(4, 0) {
+                assert!(
+                    [(1, 0), (0, -1), (1, -1)].iter().any(|&(dx, dz)| rest.contains(&(p + Point2D::new(dx, dz)))),
+                    "gap after {p:?}"
+                );
+            }
+        }
+        assert_eq!(dropped.len(), 4, "dropped {dropped:?}");
+        // A fence running into a step from inside keeps that step's block.
+        let mut fences = walls.clone();
+        fences.insert(Point2D::new(3, 3));
+        let dropped = thin_wall_steps(&owners, &walls, &fences);
+        assert!(!dropped.contains(&Point2D::new(2, 3)) && !dropped.contains(&Point2D::new(3, 2)), "{dropped:?}");
     }
 
     #[test]
