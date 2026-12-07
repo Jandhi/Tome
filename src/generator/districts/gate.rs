@@ -335,12 +335,11 @@ fn loop_is_closed(wall_points: &Vec<Point3D>) -> bool {
 /// [`World::gate_locations`], which is all the downstream passes need: the road
 /// network routes to it and the guard pass staffs it, same as any other gate.
 ///
-/// The one thing the missing gatehouse took with it was the jamb the civic banners
-/// hang on, so the gate's two banners ended up floating. We restore just that: a
-/// single wood post block (palisade material) at each banner-mount cell, at banner
-/// height — the block the two opposite-facing banners attach to, sitting between
-/// them. Mount geometry mirrors `place_civic_banners` so the wood lands exactly
-/// behind each banner.
+/// The civic banners hang on the stockade either side of the opening. Its height
+/// varies along the run and the jamb before the run's first point can lie round a
+/// corner, so a wood post (palisade material) is stood at each of the two jamb
+/// cells, from the gate floor up to banner height, for the two opposite-facing
+/// banners there to hang from.
 async fn place_palisade_gate(
     wall_points: &Vec<Point3D>,
     editor: &mut Editor,
@@ -378,31 +377,94 @@ async fn place_palisade_gate(
             editor.place_block_forced(&air, neighbour.add_y(h)).await;
         }
     }
-    // Banner backing posts. `place_civic_banners` hangs a banner facing `facing`
-    // one cell out from the mount cell `opening + side*k` (`side =
-    // facing.rotate_right()`, `k = ±2`), at height `gate.y + 3`. Place the
-    // palisade-material block there so each banner mounts on wood instead of air;
-    // the same cell backs the opposite-facing banner too, so the post sits between
-    // the pair. The set dedups the two unique mount cells the four (facing, k) pairs
-    // collapse to.
-    let opening = middle_point.drop_y();
-    let banner_y = middle_point.y + 3;
-    let face = direction.rotate_right();
-    let mut posts: HashSet<Point2D> = HashSet::default();
-    for facing in [face, face.opposite()] {
-        let side: Point2D = facing.rotate_right().into();
-        for k in [2, -2] {
-            posts.insert(opening + side * k);
-        }
-    }
+    // `direction` names the axis the stockade runs along here; the passage
+    // crosses it. The opening is cleared two cells either side of the centre along
+    // the stockade and is one log thick, so the jambs stand three cells out.
+    let passage = passage_through(editor, middle_point.drop_y(), direction);
+    let mounts = gate_banner_mounts(middle_point, passage, 3, 0);
+    // Both faces' banners hang from the same two jamb cells.
+    let mut posts: Vec<Point3D> = mounts.iter().map(|m| m.jamb).collect();
+    posts.sort_by_key(|p| (p.x, p.z));
+    posts.dedup();
     for post in posts {
-        material_placer
-            .place_block(editor, post.add_y(banner_y), material_id, BlockForm::Log, None, None)
-            .await;
+        let floor = editor
+            .world()
+            .get_height_at(post.drop_y())
+            .map_or(middle_point.y, |h| h.min(middle_point.y));
+        for y in floor..=post.y {
+            material_placer
+                .place_block(editor, post.drop_y().add_y(y), material_id, BlockForm::Log, None, None)
+                .await;
+        }
     }
 
     info!("Registering palisade gate opening at: {:?}", middle_point);
-    editor.world_mut().gate_locations.push((middle_point, direction));
+    register_gate(editor, middle_point, passage, &mounts);
+}
+
+/// One civic banner on a gate: the solid `jamb` cell it hangs from and the `banner`
+/// cell in front of it, facing `facing` (away from the jamb).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GateBannerMount {
+    pub jamb: Point3D,
+    pub banner: Point3D,
+    pub facing: Cardinal,
+}
+
+/// The four civic-banner mounts of a gate whose opening is centred on `centre`
+/// (at the passage floor) with its passage running along `passage`: one banner
+/// on each jamb on each face of the gatehouse, facing along the passage, outward
+/// on the outer face and inward on the inner one, so they are seen face-on by
+/// anyone using the gate. `half_width` is how far each jamb stands from the
+/// centre across the passage and `half_depth` how far each face of the gatehouse
+/// lies from the centre along it (0 for a one-block wall). Banners hang three
+/// blocks above the floor.
+pub fn gate_banner_mounts(
+    centre: Point3D,
+    passage: Cardinal,
+    half_width: i32,
+    half_depth: i32,
+) -> Vec<GateBannerMount> {
+    let across: Point2D = passage.rotate_right().into();
+    let y = centre.y + 3;
+    let c = centre.drop_y();
+    let mut mounts = Vec::with_capacity(4);
+    for facing in [passage, passage.opposite()] {
+        let out: Point2D = facing.into();
+        for k in [half_width, -half_width] {
+            let jamb = c + across * k + out * half_depth;
+            mounts.push(GateBannerMount {
+                jamb: jamb.add_y(y),
+                banner: (jamb + out).add_y(y),
+                facing,
+            });
+        }
+    }
+    mounts
+}
+
+/// The passage direction through a thin wall or palisade whose run at `centre`
+/// lies along `wall_axis` (`North` for a run along z, `East` for one along x): the
+/// perpendicular, turned to point into town when exactly one side is urban.
+fn passage_through(editor: &Editor, centre: Point2D, wall_axis: Cardinal) -> Cardinal {
+    let passage = wall_axis.rotate_right();
+    let step: Point2D = passage.into();
+    let world = editor.world();
+    if !world.is_urban(centre + step * 3) && world.is_urban(centre - step * 3) {
+        passage.opposite()
+    } else {
+        passage
+    }
+}
+
+/// Record a built gate: its centre and passage for the road network, guards and
+/// naming, and its banner mounts for the civic banners.
+fn register_gate(editor: &mut Editor, centre: Point3D, passage: Cardinal, mounts: &[GateBannerMount]) {
+    let world = editor.world_mut();
+    world.gate_locations.push((centre, passage));
+    world
+        .gate_banner_mounts
+        .extend(mounts.iter().map(|m| (m.banner, m.facing)));
 }
 
 async fn place_thin_gate(
@@ -450,7 +512,11 @@ async fn place_thin_gate(
     place_structure(editor, Some(material_placer), thin_gate, middle_point, direction, skin.map(|s| s.data), skin.map(|s| s.palette), mirror_x, false)
         .await
         .expect("Failed to place gate");
-    editor.world_mut().gate_locations.push((middle_point, direction));
+    // `direction` names the axis the wall runs along; the passage crosses it. The
+    // gatehouse is one block thick with its stone jambs three cells either side.
+    let passage = passage_through(editor, middle_point.drop_y(), direction);
+    let mounts = gate_banner_mounts(middle_point, passage, 3, 0);
+    register_gate(editor, middle_point, passage, &mounts);
 }
 
 async fn place_wide_gate(
@@ -494,10 +560,12 @@ async fn place_wide_gate(
     )
     .await
     .expect("Failed to place gate");
-    editor
-        .world_mut()
-        .gate_locations
-        .push((middle_point.add_y(height), direction));
+    // `direction` is the wall's inward normal, so the passage. The gatehouse is a
+    // 7x7 tunnel: side walls three cells either side of the centre, its outer and
+    // inner faces two cells along the passage from it.
+    let centre = middle_point.add_y(height);
+    let mounts = gate_banner_mounts(centre, direction, 3, 2);
+    register_gate(editor, centre, direction, &mounts);
 }
 
 pub fn is_gate_possible(
@@ -523,158 +591,4 @@ pub fn is_gate_possible(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::editor::World;
-    use crate::geometry::Rect3D;
-
-    /// Build an offline editor over a flat synthetic world, then overwrite the
-    /// heightmap from the supplied (x, terrain-height) profile laid along z=1.
-    fn editor_with_terrain(terrain: &[i32]) -> Editor {
-        let n = terrain.len() as i32;
-        let build_area = Rect3D::from_points(Point3D::new(0, 0, 0), Point3D::new(n + 2, 320, 4));
-        let world = World::synthetic(build_area, 64);
-        let mut editor = world.get_offline_editor();
-
-        let mut heights = HashSet::default();
-        for (x, &h) in terrain.iter().enumerate() {
-            heights.insert(Point3D::new(x as i32, h, 1));
-        }
-        editor.world_mut().set_heights(&heights);
-        editor
-    }
-
-    /// Straight wall along x at z=1, with the given wall-top heights.
-    fn wall_along_x(tops: &[i32]) -> Vec<Point3D> {
-        tops.iter()
-            .enumerate()
-            .map(|(x, &y)| Point3D::new(x as i32, y, 1))
-            .collect()
-    }
-
-    fn cand(index: usize, score: f64) -> GateCandidate {
-        GateCandidate { index, score }
-    }
-
-    #[test]
-    fn n_math_uses_ceil() {
-        // Spread plenty of well-separated candidates so the spacing floor never limits
-        // the count; only the ceil(N) target should. Derived from the constants so
-        // retuning GATE_TARGET_SPACING / MIN_GATE_SPACING can't silently break this.
-        let spacing = (2 * MIN_GATE_SPACING).max(1);
-        let make = |loop_len: usize| {
-            let mut cands: Vec<GateCandidate> = (0..loop_len / spacing)
-                .map(|k| cand(k * spacing, (loop_len - k) as f64))
-                .collect();
-            select_gates(&mut cands, loop_len, true).len()
-        };
-        // Expected = ceil(len / target), capped by how many spaced candidates exist.
-        let expect = |loop_len: usize| {
-            let n = ((loop_len as f64 / GATE_TARGET_SPACING as f64).ceil() as usize).max(1);
-            n.min(loop_len / spacing)
-        };
-        for loop_len in [300, 1000, 2500, 2001] {
-            assert_eq!(make(loop_len), expect(loop_len), "loop_len {loop_len}");
-        }
-    }
-
-    #[test]
-    fn spacing_floor_excludes_neighbours() {
-        // Two top candidates 40 apart -> only one survives the 150 floor.
-        let mut close = vec![cand(100, 10.0), cand(140, 9.0)];
-        let sel = select_gates(&mut close, 5000, true);
-        assert_eq!(sel.len(), 1);
-        assert_eq!(sel[0], 100); // the higher-scoring one wins
-
-        // 200 apart -> both fit.
-        let mut far = vec![cand(100, 10.0), cand(300, 9.0)];
-        let sel = select_gates(&mut far, 5000, true);
-        assert_eq!(sel, vec![100, 300]);
-    }
-
-    #[test]
-    fn ring_distance_wraps_on_closed_loops() {
-        // Candidates near index 0 and near the end are close around the ring.
-        let mut cands = vec![cand(5, 10.0), cand(95, 9.0)];
-        let sel = select_gates(&mut cands, 100, true);
-        assert_eq!(sel.len(), 1, "wrap distance 10 < {MIN_GATE_SPACING}, only one gate");
-
-        // On an open loop the same indices are far apart (distance 90).
-        let mut cands = vec![cand(5, 10.0), cand(95, 9.0)];
-        let sel = select_gates(&mut cands, 100, false);
-        assert_eq!(sel.len(), 1, "open-loop distance 90 still < 150");
-
-        // Open loop, indices far enough apart and a loop long enough for N>=2 -> both fit.
-        let mut cands = vec![cand(5, 10.0), cand(200, 9.0)];
-        let sel = select_gates(&mut cands, 2000, false);
-        assert_eq!(sel, vec![5, 200]);
-    }
-
-    #[test]
-    fn flat_beats_bumpy() {
-        // Section A (x 0..30): flat wall top. Section B (x 30..60): wall top
-        // alternates by 1 — still gate-valid (endpoints equal) but bumpier.
-        let mut tops = vec![74; 60];
-        for x in 30..60 {
-            if x % 2 == 1 {
-                tops[x] = 75;
-            }
-        }
-        let editor = editor_with_terrain(&[64; 60]); // flat ground everywhere
-        let wall = wall_along_x(&tops);
-
-        let cands = gate_candidates(&wall, &editor, None, &HashSet::default(), false);
-        assert!(!cands.is_empty());
-        let best = cands
-            .iter()
-            .max_by(|a, b| a.score.partial_cmp(&b.score).unwrap())
-            .unwrap();
-        // The best candidate must sit fully inside the flat section's flatness window.
-        assert!(
-            best.index + GATE_SIZE as usize + FLATNESS_PAD <= 30,
-            "best candidate {} fell outside the flat section",
-            best.index
-        );
-    }
-
-    #[test]
-    fn barely_valid_candidates_still_selected() {
-        // Wall top steps by exactly 1 at every other point: each gate run has
-        // endpoints differing by <= 1, so it is barely valid but never flat.
-        let tops: Vec<i32> = (0..40).map(|x| 64 + (x % 2)).collect();
-        let editor = editor_with_terrain(&[64; 40]);
-        let wall = wall_along_x(&tops);
-
-        let mut cands = gate_candidates(&wall, &editor, None, &HashSet::default(), false);
-        assert!(!cands.is_empty(), "barely-valid spots must still be candidates");
-        let sel = select_gates(&mut cands, wall.len(), false);
-        assert!(!sel.is_empty(), "a gate must still be placed when only weak spots exist");
-    }
-
-    #[test]
-    fn water_run_is_rejected() {
-        let editor = editor_with_terrain(&[64; 20]);
-        let wall = wall_along_x(&[74; 20]);
-
-        // Mark a stretch as WaterWall via enhanced points; runs covering it are rejected.
-        let enhanced: Vec<(Point3D, Vec<Cardinal>, WallType)> = wall
-            .iter()
-            .enumerate()
-            .map(|(x, &p)| {
-                let wt = if (8..12).contains(&x) {
-                    WallType::WaterWall
-                } else {
-                    WallType::Standard
-                };
-                (p, vec![Cardinal::East], wt)
-            })
-            .collect();
-
-        let cands = gate_candidates(&wall, &editor, Some(&enhanced), &HashSet::default(), false);
-        // No candidate's 7-run may overlap indices 8..12.
-        for c in &cands {
-            let overlaps = (c.index..c.index + GATE_SIZE as usize).any(|a| (8..12).contains(&a));
-            assert!(!overlaps, "candidate {} overlaps the water stretch", c.index);
-        }
-    }
-}
+mod tests;

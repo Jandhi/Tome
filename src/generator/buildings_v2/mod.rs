@@ -8,6 +8,7 @@ pub mod footprint;
 pub mod foundation;
 pub mod frame;
 pub mod climate;
+pub mod condition;
 pub mod furnish;
 pub mod pipeline;
 pub mod roof;
@@ -46,6 +47,16 @@ pub enum Culture {
 }
 
 impl Culture {
+    /// The climate this culture is drawn from (`climate::select_culture`): the
+    /// stand-in for a house's biome when none is known (`--houses`).
+    pub fn home_climate(&self) -> climate::Climate {
+        match self {
+            Culture::Medieval => climate::Climate::Temperate,
+            Culture::Desert => climate::Climate::Arid,
+            Culture::Japanese => climate::Climate::Tropical,
+        }
+    }
+
     /// Default palette ID for this culture.
     pub fn palette_id(&self) -> PaletteId {
         match self {
@@ -215,6 +226,16 @@ pub struct BuildingContext {
     pub knee_wall: bool,
     /// Halls and Manors only: a 4-block-high top floor. See `Frame::top_floor_extra`.
     pub tall_top_floor: bool,
+    /// How weathered the house's exterior shell is (see `walls::weathering`).
+    /// Heavy by default; `None` builds plain blocks.
+    pub weathering: walls::Weathering,
+    /// How well kept the house is (see `condition`): scales the weathering
+    /// and damages the finished house. Aged (no damage) by default.
+    pub condition: condition::Condition,
+    /// Base wetness for weathering (`climate::Climate::base_wetness`): the
+    /// culture's home climate unless the caller knows the biome the house
+    /// stands in (a settlement samples it at the footprint).
+    pub wetness: f32,
     /// Gable dormers on stair- and double-pitch gable roofs. See `roof::dormer`. On by default per `Culture::roof_detail`.
     pub dormers: bool,
     /// Roof outline (eaves, verges, ridge) in the secondary roof material. Default as `dormers`.
@@ -263,6 +284,9 @@ impl BuildingContext {
             engawa: false,
             knee_wall: false,
             tall_top_floor: false,
+            weathering: walls::Weathering::default(),
+            condition: condition::Condition::default(),
+            wetness: culture.home_climate().base_wetness(),
             dormers: culture.roof_detail(),
             roof_trim: culture.roof_detail(),
             back_door: false,

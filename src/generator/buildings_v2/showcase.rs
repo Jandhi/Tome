@@ -124,6 +124,12 @@ pub struct ShowcaseOptions {
     /// Taller top floor on Halls and Manors (see `BuildingContext::tall_top_floor`).
     /// Single-row mode only.
     pub tall_top: bool,
+    /// Wall weathering for every house (`--weathering`); fills an open spec
+    /// field too. `None` leaves it to the spec (off when open).
+    pub weathering: Option<super::walls::Weathering>,
+    /// Condition for every house (`--condition`); fills an open spec field
+    /// too. `None` leaves it to the spec (aged when open).
+    pub condition: Option<super::condition::Condition>,
     /// Build every house once per `Variant::ALL`, one row of `count` houses per
     /// variant, so the variants of house `i` line up in a column.
     pub variants: bool,
@@ -399,6 +405,8 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
                     jetty: Some(opts.jetty),
                     knee_wall: Some(variant.knee_wall()),
                     tall_top_floor: Some(variant.tall_top()),
+                    weathering: opts.weathering,
+                    condition: opts.condition,
                     ..Default::default()
                 };
                 let prefix = format!("house_{}_{i:02}", variant.tag());
@@ -420,6 +428,12 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
             }
             if opts.tall_top {
                 spec.tall_top_floor.get_or_insert(true);
+            }
+            if let Some(w) = opts.weathering {
+                spec.weathering.get_or_insert(w);
+            }
+            if let Some(c) = opts.condition {
+                spec.condition.get_or_insert(c);
             }
             if let Some(rects) = &opts.rects {
                 spec.footprint.get_or_insert_with(|| rect_specs(rects));
@@ -516,6 +530,13 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
         if opts.rects.is_some() {
             dir_name.push_str("-rects");
         }
+    }
+    // Heavy is the default; any other level asked for gets its own directory.
+    if let Some(w) = opts.weathering.filter(|w| *w != super::walls::Weathering::default()) {
+        dir_name.push_str(&format!("-weathering-{}", serde_yaml::to_string(&w)?.trim()));
+    }
+    if let Some(c) = opts.condition.filter(|c| *c != super::condition::Condition::default()) {
+        dir_name.push_str(&format!("-{}", c.label()));
     }
     if let Some(l) = &opts.lighting {
         dir_name.push_str(&format!("-{}", l.tag()));
@@ -654,7 +675,8 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
         std::fs::write(out_dir.join(&plan_file), render_ascii(&blueprint))?;
 
         let closeup = render_house_closeups(&scene, house, origin, region, prefix, &out_dir, px, opts.lighting, &mut light)?;
-        let (renders, rooms_json) = (closeup.renders, closeup.rooms);
+        let (mut renders, rooms_json) = (closeup.renders, closeup.rooms);
+        renders.extend(render_weathering_heat(&scene, house, origin, region, prefix, &out_dir, px)?);
 
         let fp = house.footprint.bounds();
         let style = b.spec.palette.as_ref().and_then(|p| p.style.clone()).unwrap_or_default();
@@ -688,6 +710,9 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
             "spec": spec_file,
             "renders": renders,
             "rooms": rooms_json,
+            "weathering": house.weathering,
+            "condition": house.condition.label(),
+            "damage": house.damage,
         }));
     }
 
@@ -729,6 +754,90 @@ pub struct LightStats {
 
 /// What [`render_house_closeups`] wrote: its PNG names and one record per
 /// room view.
+/// Heat-map block for a cell, standing in for `block` (the block string
+/// there): the smoothed level the pass applied there (`Shown`, the same rule
+/// it swaps blocks by):
+/// - wear: orange worn, red weathered, purple deep;
+/// - wet: cyan, then blue;
+/// - dry: light grey, then white (bleached);
+/// - clean: green, lime, yellow by how close its raw wear came to the first
+///   threshold.
+///
+/// Concrete, except glass, which turns stained glass of the colour (panes keep
+/// their state) so windows still read as windows.
+fn heat_block(score: &super::walls::WeatheringScore, block: &str) -> String {
+    use super::walls::WeatheringShown as S;
+    let [worn, _, _] = super::walls::WEATHERING_THRESHOLDS;
+    let colour = match score.shown {
+        S::Wear(1) => "orange",
+        S::Wear(2) => "red",
+        S::Wear(_) => "purple",
+        S::Wet(1) => "cyan",
+        S::Wet(_) => "blue",
+        S::Dry(1) => "light_gray",
+        S::Dry(_) => "white",
+        S::Clean if score.wear < worn / 3.0 => "green",
+        S::Clean if score.wear < worn * 2.0 / 3.0 => "lime",
+        S::Clean => "yellow",
+    };
+    let id = Scene::strip_state(block);
+    if id.ends_with("glass_pane") {
+        let state = &block[id.len()..];
+        format!("minecraft:{colour}_stained_glass_pane{state}")
+    } else if id.ends_with("glass") {
+        format!("minecraft:{colour}_stained_glass")
+    } else {
+        format!("minecraft:{colour}_concrete")
+    }
+}
+
+/// Heat-map renders of a weathered house: the iso and elevation views with
+/// every exterior-shell block (foundation, walls, frame, roof, windows)
+/// recoloured by its weathering score (`heat_block`), plus `<prefix>_heat.png`
+/// pairing each real iso view with its heat view. Nothing when weathering is
+/// off.
+fn render_weathering_heat(
+    scene: &Scene,
+    house: &HouseOutput,
+    origin: Point3D,
+    region: Rect3D,
+    prefix: &str,
+    out_dir: &std::path::Path,
+    px: u32,
+) -> anyhow::Result<Vec<String>> {
+    if house.weathering_scores.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut heat = scene.clone();
+    for c in &house.weathering_scores {
+        let p = c.pos + origin;
+        let block = scene.block_str(p).unwrap_or("minecraft:stone");
+        heat.insert(p, &heat_block(c, block));
+    }
+    let (Some(real), Some(g)) = (VoxelGrid::from_scene(scene, Some(region)), VoxelGrid::from_scene(&heat, Some(region))) else {
+        return Ok(Vec::new());
+    };
+    let mut names = Vec::new();
+    let mut sheet = Vec::new();
+    for cam in [IsoCamera::SouthEast, IsoCamera::NorthWest] {
+        let pm = render_iso_with(&g, cam, 2 * px, None)?;
+        let name = format!("{prefix}_heat_iso_{}.png", cam.tag());
+        pm.save_png(out_dir.join(&name))?;
+        names.push(name);
+        sheet.push(render_iso_with(&real, cam, 2 * px, None)?);
+        sheet.push(pm);
+    }
+    for side in ElevationSide::ALL {
+        let name = format!("{prefix}_heat_elev_{}.png", side.name());
+        render_elevation_with(&g, side, px, None)?.save_png(out_dir.join(&name))?;
+        names.push(name);
+    }
+    let name = format!("{prefix}_heat.png");
+    contact_sheet(&sheet, 2, 8)?.save_png(out_dir.join(&name))?;
+    names.push(name);
+    Ok(names)
+}
+
 pub struct Closeups {
     pub renders: Vec<String>,
     pub rooms: Vec<serde_json::Value>,
@@ -1117,7 +1226,8 @@ pub fn render_settlement_closeups(
         let lowest = ground.values().copied().min().unwrap_or(floor - 2);
         let region = Rect3D::from_points(Point3D::new(rmin.x, (lowest - 1).clamp(floor - 12, floor - 2), rmin.z), rmax);
         let closeups = render_house_closeups(&sub, &h.output, origin, region, &prefix, out_dir, px, None, &mut light)?;
-        println!("{prefix}: {} close-ups, {} room views", closeups.renders.len(), closeups.rooms.len());
+        let heat = render_weathering_heat(&sub, &h.output, origin, region, &prefix, out_dir, px)?;
+        println!("{prefix}: {} close-ups, {} room views, {} heat maps", closeups.renders.len(), closeups.rooms.len(), heat.len());
         rendered += 1;
     }
     Ok(rendered)

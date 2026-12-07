@@ -32,7 +32,8 @@ use super::Region;
 pub enum PlazaType {
     /// A commercial square: a stepped market cross plus scattered awning stalls.
     Market,
-    /// 5×5 walled basin with a central spouting pillar — a formal civic square.
+    /// 5×5 sunken basin with a slab rim, corner lanterns and a central spouting
+    /// column — a formal civic square.
     Fountain,
     /// 3×3 covered well: rim wall, water, corner posts, slab roof, hung lantern.
     Well,

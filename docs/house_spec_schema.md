@@ -79,6 +79,8 @@ fits its street. A spec too big for every lot is reported as not built; see
 | `attic` | `true`, `false` | follows `roof` (see below) |
 | `knee_wall` | `true`, `false` | off |
 | `tall_top_floor` | `true`, `false` | off |
+| `weathering` | `none`, `light`, `heavy` | heavy |
+| `condition` | `new`, `aged`, `decrepit`, `ruin` | aged |
 | `dormers` | `true`, `false` | on for medieval, off otherwise |
 | `roof_trim` | `true`, `false` | on for medieval, off otherwise |
 | `site` | `{ origin: [x, z], front_door }`, mostly written by the generator | where the house stood; `origin` places it in a settlement (see below) |
@@ -271,6 +273,22 @@ one (a settlement run prints a note when that happens).
   other cultures). Also a request: a core too small once inset builds plain.
 - `knee_wall`, `tall_top_floor`: alternative upper-storey proportions, off
   unless pinned.
+- `weathering` repaints a limited share of the house's exterior (foundation,
+  walls, frame, roof, windows) with each block's weathering ramp: Perlin
+  patches everywhere, stronger under windows, at the damp base and by edges;
+  blocks without a ramp keep their look (see docs/plans/house_weathering.md). `light` stops at the first
+  level (one step along a ramp of three or more, nothing on a two-step wear
+  ramp such as cobblestone → tuff; moss and bleaching still show); `heavy`
+  reaches every step. Heavy unless pinned; each house still rolls its own
+  age between 0.75 and 1 of its level's, so neighbours differ.
+- `condition` says how well kept the house is (docs/plans/building_conditions.md).
+  It scales the weathering age (new 0.6, aged 1, decrepit 1.35, ruin 1.5) and
+  damages the finished house: `decrepit` gets small damage (roof holes worn
+  at their edges, broken panes, open shutters, a few knocked-out wall
+  blocks, cobwebs, vines, grass at the wall foot) and stays lived in; `ruin`
+  collapses (a noise cut from the top, notches, breaches, most furniture
+  gone, rubble, weathered after) and has no NPCs. Aged unless pinned in `--houses`;
+  a town rolls it from its district's vibe (docs/plans/district_vibes.md).
 - `dormers` (on for medieval unless pinned `false`) asks for gable dormers (a plastered face with a two-high
   window under a small pitched roof) on the eaves of `{ gable: stairs }` and
   `{ gable: double }` roofs, front side first, up to three per eave. A request:

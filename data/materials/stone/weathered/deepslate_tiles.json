@@ -1,0 +1,14 @@
+{
+    "id": "deepslate_tiles",
+    "connections": {
+        "more_worn": "cobbled_deepslate"
+    },
+    "blocks": {
+        "block": "minecraft:deepslate_tiles",
+        "stairs": "minecraft:deepslate_tile_stairs",
+        "slab": "minecraft:deepslate_tile_slab",
+        "wall": "minecraft:deepslate_tile_wall",
+        "pressure_plate": "minecraft:stone_pressure_plate",
+        "button": "minecraft:stone_button"
+    }
+}

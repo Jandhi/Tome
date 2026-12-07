@@ -210,6 +210,8 @@ pub struct PlacedHouse {
     /// Where each ground-floor door lets out onto the ground: a garden path
     /// starts from the one that opens into the garden.
     pub entrances: Vec<Point2D>,
+    /// The house is a ruin: its garden is gardened overgrown.
+    pub overgrown: bool,
 }
 
 /// A built house's door cells: `(ramp_cells, entrances)`. Ramp cells are every

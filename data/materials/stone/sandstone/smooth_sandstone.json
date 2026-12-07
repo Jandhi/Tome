@@ -1,7 +1,9 @@
 {
     "id" : "smooth_sandstone",
     "connections" : {
-        "darker" : "smooth_red_sandstone"
+        "darker" : "smooth_red_sandstone",
+        "more_worn" : "sandstone",
+        "drier" : "bone_block"
     },
     "blocks" : {
         "block" : "minecraft:smooth_sandstone",

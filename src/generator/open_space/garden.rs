@@ -45,6 +45,10 @@ pub enum GardenLayout {
     Pond,
     /// Japanese: moss and ferns, clipped shrubs, a bamboo clump.
     Moss,
+    /// A ruin's garden gone wild (never rolled; the town asks for it): no
+    /// props, lantern or set piece, the beds tall grass, ferns and bushes,
+    /// now and then a self-sown tree. Fence, gate and path stay.
+    Overgrown,
 }
 
 /// Furnish garden `me` in place. `cells` are its cells, `building` the id of
@@ -60,8 +64,9 @@ pub enum GardenLayout {
 /// garden's own line and any fence it shares with one), so where a wall and a
 /// fence would meet on one line the wall wins. `raised` is every post that
 /// stands on ground banked up a block, level with higher ground outside
-/// ([`plots::fit_fences_to_slopes`]). Returns the layout, the rare
-/// feature built (if any) and whether it was walled.
+/// ([`plots::fit_fences_to_slopes`]). Returns the layout, the rare feature
+/// built (if any), whether it was walled, and the cells its wall placed
+/// (build-area local; empty without one), for the town's weathering.
 ///
 /// [`plots::plan_walls`]: crate::generator::city_houses::plots::plan_walls
 /// [`plots::fit_fences_to_slopes`]: crate::generator::city_houses::plots::fit_fences_to_slopes
@@ -84,7 +89,7 @@ pub async fn furnish_garden(
     walls: &HashSet<Point2D>,
     raised: &HashSet<Point2D>,
     rng: &mut RNG,
-) -> (GardenLayout, Option<String>, bool) {
+) -> (GardenLayout, Option<String>, bool, Vec<Point3D>) {
     // A scarecrow guards the culture's own crops.
     let kit = &kit.with_crops(&style.crops);
     let world = editor.world();
@@ -259,10 +264,13 @@ pub async fn furnish_garden(
     // The boundary: a wall (`courtyard_wall`), or a cottage or bamboo fence
     // with its gate and sometimes a lantern on a corner.
     let wall_part: Vec<Point2D> = fence.iter().copied().filter(|c| walls.contains(c)).collect();
+    // The cells the wall placed, handed back for the town's weathering pass.
+    editor.start_recording();
     courtyard_wall(editor, &wall_part, walls, &inner_set, style, kit, salt, rng).await;
+    let wall_cells = editor.stop_recording();
     let post = style.fence.post.resolve(kit, rng);
     let gate_block = style.fence.gate.resolve(kit, rng);
-    let mut lantern_done = style.fence.corner_lantern_chance.map_or(true, |p| !rng.percent(p));
+    let mut lantern_done = style.fence.corner_lantern_chance.map_or(true, |p| !rng.percent(p)) || layout == GardenLayout::Overgrown;
     for &c in fence.iter().filter(|c| !walls.contains(c)) {
         let Some(h) = height_at(c) else { continue; };
         if let Some((_, _, g, d)) = gate {
@@ -303,7 +311,7 @@ pub async fn furnish_garden(
     // Props against the house wall: a barrel, a water butt, a composter.
     let mut wall_spots: Vec<Point2D> = by_house.iter().copied().filter(|c| !clear.contains(c)).collect();
     rng.shuffle(&mut wall_spots);
-    let props = (cells.len() / 10).clamp(1, 3);
+    let props = if layout == GardenLayout::Overgrown { 0 } else { (cells.len() / 10).clamp(1, 3) };
     let mut placed: Vec<Point2D> = Vec::new();
     for c in wall_spots {
         if placed.len() >= props {
@@ -339,7 +347,7 @@ pub async fn furnish_garden(
 
     // Now and then a rare feature, on a clear patch of bed off the wall.
     let mut special = None;
-    if layout != GardenLayout::WorkYard && !style.specials.is_empty() && rng.percent(style.special_chance) {
+    if !matches!(layout, GardenLayout::WorkYard | GardenLayout::Overgrown) && !style.specials.is_empty() && rng.percent(style.special_chance) {
         let name = rng.choose(&style.specials).clone();
         let r = set_pieces::radius(&name).unwrap_or(1);
         let bed_set: HashSet<Point2D> = bed.iter().copied().collect();
@@ -391,6 +399,8 @@ pub async fn furnish_garden(
             GardenLayout::Orchard => (usize::MAX, 5),
             // One tree, and one more per 70 cells of bed, well apart.
             GardenLayout::Pond | GardenLayout::Moss | GardenLayout::Zen => ((bed.len() / 70).clamp(1, 3), 7),
+            // A self-sown tree, half the time.
+            GardenLayout::Overgrown => (usize::from(rng.percent(50)), 7),
             // Elsewhere a shade tree at the back: always in a big garden (an
             // empty lawn otherwise), sometimes in a smaller one, and another
             // per 150 cells.
@@ -686,6 +696,30 @@ pub async fn furnish_garden(
                 occupied.insert(c);
             }
         }
+        GardenLayout::Overgrown => {
+            // Grass and weeds over everything; dead bushes where it is sand.
+            for &c in &bed {
+                let Some(h) = height_at(c) else { continue; };
+                let ground = editor.current_block_id(Point3D::new(c.x, h - 1, c.y));
+                let sandy = ground.as_ref().is_some_and(|g| g.as_str().ends_with("sand"));
+                let r = hash01(c.x, c.y, salt ^ 0x5D);
+                if sandy {
+                    if r < 0.12 {
+                        put(editor, c.x, h, c.y, "minecraft:dead_bush").await;
+                    }
+                } else if r < 0.30 {
+                    put(editor, c.x, h, c.y, "minecraft:short_grass").await;
+                } else if r < 0.45 {
+                    put(editor, c.x, h, c.y, "minecraft:tall_grass[half=lower]").await;
+                    put(editor, c.x, h + 1, c.y, "minecraft:tall_grass[half=upper]").await;
+                } else if r < 0.57 {
+                    put(editor, c.x, h, c.y, "minecraft:fern").await;
+                } else if r < 0.63 {
+                    put(editor, c.x, h, c.y, "minecraft:oak_leaves[persistent=true]").await;
+                }
+                occupied.insert(c);
+            }
+        }
         GardenLayout::WorkYard => {
             let extras = &style.yard_extras;
             let mut spots = bed.clone();
@@ -726,7 +760,7 @@ pub async fn furnish_garden(
         let Some(h) = height_at(c) else { continue; };
         put(editor, c.x, h, c.y, tuft).await;
     }
-    (layout, special, walled)
+    (layout, special, walled, wall_cells)
 }
 
 /// One of a culture's tree species; a list of one takes no draw.
@@ -795,8 +829,8 @@ async fn courtyard_wall(
     // The wall's blocks, from the house's palette where the style names roles.
     let pier = wall.pier.resolve(kit, rng);
     let pier_cap = wall.pier_cap.resolve(kit, rng);
-    let base = (wall.base.0.resolve(kit, rng), wall.base.1.resolve(kit, rng));
-    let body = (wall.body.0.resolve(kit, rng), wall.body.1.resolve(kit, rng));
+    let base = wall.base.resolve(kit, rng);
+    let body = wall.body.resolve(kit, rng);
     let coping = wall.coping.resolve(kit, rng);
     let style = wall;
     let f = |c: Point2D, dx: i32, dz: i32| fence_set.contains(&(c + Point2D::new(dx, dz)));
@@ -820,9 +854,8 @@ async fn courtyard_wall(
             }
             continue;
         }
-        let worn = |y: i32| value_noise(Point2D::new(c.x + y * 7, c.y), 2, salt ^ 0x71) > 0.6;
-        put(editor, c.x, h, c.y, if worn(0) { &base.1 } else { &base.0 }).await;
-        put(editor, c.x, h + 1, c.y, if worn(1) { &body.1 } else { &body.0 }).await;
+        put(editor, c.x, h, c.y, &base).await;
+        put(editor, c.x, h + 1, c.y, &body).await;
         // The creeper: broad noise picks the patches, per-cell noise rags
         // their edges and leaves gaps.
         let grow = 0.65 * value_noise(c, 4, salt ^ 0x65) + 0.35 * hash01(c.x, c.y, salt ^ 0x67);

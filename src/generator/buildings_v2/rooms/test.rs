@@ -1993,6 +1993,174 @@ async fn pipeline_invariants_property_test_dormers() {
     println!("Dormer property test: {total} buildings, {dormers} dormers across {} seeds, all invariants hold", seeds.len());
 }
 
+/// Weathering property test: heavy-weathered houses of every culture through
+/// the offline pipeline. `build_house` still checks its invariants; on top,
+/// the weathering pattern must have no skipped steps or lone blocks, and stay
+/// limited: mostly clean wall, the darkest step rare.
+#[tokio::test]
+async fn pipeline_invariants_property_test_weathering() {
+    use crate::editor::World;
+    use crate::geometry::Rect3D;
+    use crate::util::init_logger;
+    use crate::generator::data::LoadedData;
+    use crate::generator::buildings_v2::walls::{Weathering, WeatheringStats};
+    use crate::generator::buildings_v2::{BuildCtx, BuildingContext, Culture, build_house};
+
+    init_logger();
+
+    let build_area = Rect3D::from_points(Point3D::new(0, 0, 0), Point3D::new(255, 127, 255));
+    let bounds = Rect2D::from_points(Point2D::new(64, 64), Point2D::new(191, 191));
+    let data = LoadedData::load().expect("Failed to load data");
+
+    for culture in [Culture::Medieval, Culture::Japanese, Culture::Desert] {
+        let palette = data.palettes.get(&culture.palette_id()).expect("Palette not found").clone();
+        let styles = culture.roof_styles();
+        let mut levels = [0u32; 4];
+        let mut houses = 0usize;
+        for &seed in &[1i64, 7, 42, 99, 777] {
+            let world = World::synthetic(build_area, 64);
+            let mut editor = world.get_offline_editor();
+            let mut rng = RNG::new(seed);
+            let mut plot = Plot::fully_usable(bounds);
+            let sizes = [SizeClass::Cottage, SizeClass::House, SizeClass::Hall, SizeClass::Manor];
+            let footprints = fill_plot_multi(&mut rng, &mut plot, &sizes, 8, 0);
+
+            let mut ctx = BuildCtx::new(&mut editor, &data, &palette, &mut rng);
+            for (i, (footprint, size_class)) in footprints.into_iter().enumerate() {
+                let mut bctx = BuildingContext::new(culture, size_class, styles[i % styles.len()]);
+                bctx.weathering = Weathering::Heavy;
+                let house = build_house(&mut ctx, footprint, &bctx, bounds)
+                    .await
+                    .unwrap_or_else(|msg| panic!("{culture:?} seed {seed} building {i} invariant: {msg}"));
+                let WeatheringStats { levels: l, skips, isolated, .. } = house.weathering;
+                assert_eq!((skips, isolated), (0, 0), "{culture:?} seed {seed} building {i}: {:?}", house.weathering);
+                for k in 0..4 {
+                    levels[k] += l[k];
+                }
+                houses += 1;
+            }
+            ctx.editor.flush_buffer().await;
+        }
+        let total = levels.iter().sum::<u32>().max(1) as f32;
+        let [clean, _, dark, deep] = levels.map(|n| n as f32 / total);
+        let darkest = dark + deep;
+        println!("{culture:?}: {houses} houses, levels {levels:?}");
+        assert!(levels[1] + levels[2] + levels[3] > 0, "{culture:?}: nothing weathered");
+        assert!(clean >= 0.65, "{culture:?}: only {:.0}% clean ({levels:?})", clean * 100.0);
+        assert!(darkest <= 0.15, "{culture:?}: {:.0}% darkest ({levels:?})", darkest * 100.0);
+    }
+}
+
+/// Conditions property test: decrepit houses and ruins of every culture
+/// through the offline pipeline. Decrepit houses still pass the building
+/// invariants (checked inside `build_house`), keep every door and stair block
+/// and their NPC anchors; ruins pass `check_ruin` (no floating blocks, rubble
+/// inside the plot), have no anchors, and span partial roof loss to roofless
+/// shells. A ruin built twice from one seed is block-for-block identical.
+#[tokio::test]
+async fn pipeline_invariants_property_test_conditions() {
+    use crate::editor::World;
+    use crate::geometry::Rect3D;
+    use crate::util::init_logger;
+    use crate::generator::data::LoadedData;
+    use crate::generator::buildings_v2::condition::Condition;
+    use crate::generator::buildings_v2::{BuildCtx, BuildingContext, Culture, build_house};
+
+    init_logger();
+
+    let build_area = Rect3D::from_points(Point3D::new(0, 0, 0), Point3D::new(255, 127, 255));
+    let bounds = Rect2D::from_points(Point2D::new(64, 64), Point2D::new(191, 191));
+    let data = LoadedData::load().expect("Failed to load data");
+
+    // Build one plot of houses in `condition`; returns every placed block.
+    async fn street(
+        data: &LoadedData, culture: Culture, condition: Condition, seed: i64, build_area: Rect3D, bounds: Rect2D,
+        each: &mut dyn FnMut(usize, &crate::generator::buildings_v2::HouseOutput, &crate::editor::Editor),
+    ) -> Vec<(Point3D, String)> {
+        let palette = data.palettes.get(&culture.palette_id()).expect("Palette not found").clone();
+        let styles = culture.roof_styles();
+        let world = World::synthetic(build_area, 64);
+        let mut editor = world.get_offline_editor();
+        let mut rng = RNG::new(seed);
+        let mut plot = Plot::fully_usable(bounds);
+        let sizes = [SizeClass::Cottage, SizeClass::House, SizeClass::Hall, SizeClass::Manor];
+        let footprints = fill_plot_multi(&mut rng, &mut plot, &sizes, 8, 0);
+        let mut ctx = BuildCtx::new(&mut editor, data, &palette, &mut rng);
+        for (i, (footprint, size_class)) in footprints.into_iter().enumerate() {
+            let mut bctx = BuildingContext::new(culture, size_class, styles[i % styles.len()]);
+            bctx.condition = condition;
+            let house = build_house(&mut ctx, footprint, &bctx, bounds)
+                .await
+                .unwrap_or_else(|msg| panic!("{culture:?} {condition:?} seed {seed} building {i}: {msg}"));
+            each(i, &house, ctx.editor);
+        }
+        ctx.editor.flush_buffer().await;
+        let mut blocks: Vec<(Point3D, String)> = ctx.editor.placed_blocks().into_iter().map(|(p, b)| {
+            // `Block.state` is a std map: sort it so the text is stable.
+            let mut state: Vec<(String, String)> = b.state.clone().unwrap_or_default().into_iter().collect();
+            state.sort();
+            (p, format!("{:?} {state:?}", b.id))
+        }).collect();
+        blocks.sort_by_key(|(p, _)| (p.x, p.y, p.z));
+        blocks
+    }
+
+    for culture in [Culture::Medieval, Culture::Japanese, Culture::Desert] {
+        let (mut holes, mut panes, mut walls, mut webs) = (0u32, 0u32, 0u32, 0u32);
+        let (mut partial, mut roofless, mut ruins) = (0u32, 0u32, 0u32);
+        // Door cells as each street builds them (doors are never weathered).
+        fn door_blocks(house: &crate::generator::buildings_v2::HouseOutput, editor: &crate::editor::Editor) -> Vec<(Point3D, String)> {
+            let mut out = Vec::new();
+            for (seg, o) in house.wall_segs.doors() {
+                let cells = crate::generator::buildings_v2::walls::segment_cells(seg);
+                for w in 0..o.width as usize {
+                    let Some(c) = cells.get(o.offset as usize + w) else { continue };
+                    for h in 0..o.height as i32 {
+                        let p = Point3D::new(c.x, seg.base_y + h, c.y);
+                        out.push((p, format!("{:?}", editor.placed_block(p).map(|b| b.id))));
+                    }
+                }
+            }
+            out
+        }
+        for &seed in &[1i64, 7, 42, 99, 777] {
+            let mut aged_doors = Vec::new();
+            street(&data, culture, Condition::Aged, seed, build_area, bounds, &mut |_, house, editor| {
+                aged_doors.extend(door_blocks(house, editor));
+            }).await;
+            let mut decrepit_doors = Vec::new();
+            street(&data, culture, Condition::Decrepit, seed, build_area, bounds, &mut |i, house, editor| {
+                decrepit_doors.extend(door_blocks(house, editor));
+                let d = house.damage;
+                holes += d.roof_holes;
+                panes += d.panes_broken;
+                walls += d.wall_holes;
+                webs += d.cobwebs;
+                assert!(!house.npc_anchors.is_empty() || house.room_plan.rooms.is_empty(), "{culture:?} seed {seed} building {i}: no NPC anchors");
+            }).await;
+            assert_eq!(aged_doors, decrepit_doors, "{culture:?} seed {seed}: decrepit damage touched a door");
+            street(&data, culture, Condition::Ruin, seed, build_area, bounds, &mut |i, house, _| {
+                assert!(house.npc_anchors.is_empty(), "{culture:?} seed {seed} building {i}: a ruin has NPC anchors");
+                ruins += 1;
+                if house.damage.severity < 0.4 {
+                    partial += 1;
+                } else if house.damage.severity > 0.6 {
+                    roofless += 1;
+                }
+                assert!(house.damage.removed > 0, "{culture:?} seed {seed} building {i}: nothing collapsed");
+            }).await;
+        }
+        println!("{culture:?}: decrepit roof holes {holes}, panes {panes}, wall holes {walls}, cobwebs {webs}; ruins {ruins} ({partial} partial, {roofless} roofless)");
+        assert!(holes > 0 && panes + walls > 0 && webs > 0, "{culture:?}: decrepit damage missing");
+        assert!(partial > 0 && roofless > 0, "{culture:?}: ruins don't span partial to roofless ({partial}, {roofless} of {ruins})");
+    }
+
+    // Deterministic: the same seed builds the same ruins.
+    let a = street(&data, Culture::Medieval, Condition::Ruin, 42, build_area, bounds, &mut |_, _, _| {}).await;
+    let b = street(&data, Culture::Medieval, Condition::Ruin, 42, build_area, bounds, &mut |_, _, _| {}).await;
+    assert!(a == b, "ruins differ between two builds of one seed");
+}
+
 /// Engawa property test: run Japanese Cottages/Houses through the offline
 /// pipeline with `bctx.engawa = true` across many seeds. `build_house` applies
 /// the inset/raise/deck/skirt and runs `check_building_invariants` internally,
