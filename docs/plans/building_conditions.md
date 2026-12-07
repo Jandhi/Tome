@@ -14,10 +14,10 @@ A house is built in one of four conditions:
 | `ruin` | × 1.5, wetter where open to the sky | collapse (below) | no: no NPCs, most furniture gone |
 
 `condition` is a house spec field (`new | aged | decrepit | ruin`) and a
-`--condition` flag for `--houses`. Open means `aged` everywhere for now:
-`--houses` without the flag builds exactly what it did before, and towns
-don't roll conditions yet (they will follow district wealth, a later PR). A
-town `--spec` house that pins one is built in it.
+`--condition` flag for `--houses`. Open means `aged` for `--houses`, which
+builds exactly what it did before without the flag. Towns roll each house's
+condition from its district's vibe (docs/plans/district_vibes.md); a town
+`--spec` house that pins one is built in it.
 
 The condition scales the weathering level's age (`walls::Weathering`), so
 `--weathering none` still turns weathering off for every condition, and the
@@ -103,10 +103,9 @@ The pass works on every block the house placed (an editor log around
 Ruins skip the exterior props and have no NPC anchors. Their checks
 (`check_ruin`): no floating blocks, nothing outside the plot.
 
-**Not yet:** a ruin's town plot (only a pinned spec puts one in a town for
-now) should be gardened overgrown: fences and paths kept, beds, features and
-furniture replaced by grass, ferns and bushes. It is gardened as usual
-today; it comes with the town roll by district wealth.
+A ruin's town plot is gardened `overgrown` (docs/plans/district_vibes.md):
+fences and paths kept, beds, features and props replaced by grass, ferns and
+bushes.
 
 ## Verification
 

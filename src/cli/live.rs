@@ -33,6 +33,7 @@ pub async fn run_generation_once(full: bool, seed_override: Option<i64>, specs: 
         house_specs: specs,
         closeups: out.has(Artifact::Closeups),
         weathering: super::settlement_weathering().unwrap_or_default(),
+        vibes: super::settlement_vibes().unwrap_or_default(),
     };
     // `--culture` pins one; without it the build area's climate picks.
     let culture = match super::settlement_culture() {

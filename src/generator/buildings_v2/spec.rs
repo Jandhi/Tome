@@ -28,7 +28,7 @@
 //! | `engawa`, `jetty` | `engawa`, `jetty`: the culture's chances |
 //! | `knee_wall`, `tall_top_floor` | not drawn: off |
 //! | `weathering` | not drawn: `heavy` |
-//! | `condition` | not drawn: `aged` (towns will roll it by district wealth) |
+//! | `condition` | not drawn: `aged` (a town rolls it from the district's vibe, `districts::vibe`) |
 //! | `dormers`, `roof_trim` | not drawn: on for medieval, off otherwise (`Culture::roof_detail`; gable roofs only, dormers need a stair or double pitch and a long enough eave) |
 //! | `timber` | `timber` (medieval; plain elsewhere) |
 //! | `cellar` | `cellar`: the size class's chance and a uniform theme |

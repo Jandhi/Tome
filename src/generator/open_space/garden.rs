@@ -45,6 +45,10 @@ pub enum GardenLayout {
     Pond,
     /// Japanese: moss and ferns, clipped shrubs, a bamboo clump.
     Moss,
+    /// A ruin's garden gone wild (never rolled; the town asks for it): no
+    /// props, lantern or set piece, the beds tall grass, ferns and bushes,
+    /// now and then a self-sown tree. Fence, gate and path stay.
+    Overgrown,
 }
 
 /// Furnish garden `me` in place. `cells` are its cells, `building` the id of
@@ -262,7 +266,7 @@ pub async fn furnish_garden(
     let wall_cells = editor.stop_recording();
     let post = style.fence.post.resolve(kit, rng);
     let gate_block = style.fence.gate.resolve(kit, rng);
-    let mut lantern_done = style.fence.corner_lantern_chance.map_or(true, |p| !rng.percent(p));
+    let mut lantern_done = style.fence.corner_lantern_chance.map_or(true, |p| !rng.percent(p)) || layout == GardenLayout::Overgrown;
     for &c in fence.iter().filter(|c| !walls.contains(c)) {
         let Some(h) = height_at(c) else { continue; };
         if let Some((_, _, g, d)) = gate {
@@ -288,7 +292,7 @@ pub async fn furnish_garden(
     // Props against the house wall: a barrel, a water butt, a composter.
     let mut wall_spots: Vec<Point2D> = by_house.iter().copied().filter(|c| !clear.contains(c)).collect();
     rng.shuffle(&mut wall_spots);
-    let props = (cells.len() / 10).clamp(1, 3);
+    let props = if layout == GardenLayout::Overgrown { 0 } else { (cells.len() / 10).clamp(1, 3) };
     let mut placed: Vec<Point2D> = Vec::new();
     for c in wall_spots {
         if placed.len() >= props {
@@ -324,7 +328,7 @@ pub async fn furnish_garden(
 
     // Now and then a rare feature, on a clear patch of bed off the wall.
     let mut special = None;
-    if layout != GardenLayout::WorkYard && !style.specials.is_empty() && rng.percent(style.special_chance) {
+    if !matches!(layout, GardenLayout::WorkYard | GardenLayout::Overgrown) && !style.specials.is_empty() && rng.percent(style.special_chance) {
         let name = rng.choose(&style.specials).clone();
         let r = set_pieces::radius(&name).unwrap_or(1);
         let bed_set: HashSet<Point2D> = bed.iter().copied().collect();
@@ -376,6 +380,8 @@ pub async fn furnish_garden(
             GardenLayout::Orchard => (usize::MAX, 5),
             // One tree, and one more per 70 cells of bed, well apart.
             GardenLayout::Pond | GardenLayout::Moss | GardenLayout::Zen => ((bed.len() / 70).clamp(1, 3), 7),
+            // A self-sown tree, half the time.
+            GardenLayout::Overgrown => (usize::from(rng.percent(50)), 7),
             // Elsewhere a shade tree at the back: always in a big garden (an
             // empty lawn otherwise), sometimes in a smaller one, and another
             // per 150 cells.
@@ -668,6 +674,30 @@ pub async fn furnish_garden(
                 }
             }
             for &c in &bed {
+                occupied.insert(c);
+            }
+        }
+        GardenLayout::Overgrown => {
+            // Grass and weeds over everything; dead bushes where it is sand.
+            for &c in &bed {
+                let Some(h) = height_at(c) else { continue; };
+                let ground = editor.current_block_id(Point3D::new(c.x, h - 1, c.y));
+                let sandy = ground.as_ref().is_some_and(|g| g.as_str().ends_with("sand"));
+                let r = hash01(c.x, c.y, salt ^ 0x5D);
+                if sandy {
+                    if r < 0.12 {
+                        put(editor, c.x, h, c.y, "minecraft:dead_bush").await;
+                    }
+                } else if r < 0.30 {
+                    put(editor, c.x, h, c.y, "minecraft:short_grass").await;
+                } else if r < 0.45 {
+                    put(editor, c.x, h, c.y, "minecraft:tall_grass[half=lower]").await;
+                    put(editor, c.x, h + 1, c.y, "minecraft:tall_grass[half=upper]").await;
+                } else if r < 0.57 {
+                    put(editor, c.x, h, c.y, "minecraft:fern").await;
+                } else if r < 0.63 {
+                    put(editor, c.x, h, c.y, "minecraft:oak_leaves[persistent=true]").await;
+                }
                 occupied.insert(c);
             }
         }
