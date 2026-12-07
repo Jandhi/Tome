@@ -1,6 +1,7 @@
 {
     "id" : "white_concrete",
     "connections" : {
+        "charred" : "light_gray_concrete",
         "more_worn" : "diorite"
     },
     "blocks" : {

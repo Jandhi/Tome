@@ -1,6 +1,6 @@
 {
     "id" : "spruce_log",
-    "connections" : {},
+    "connections" : { "charred" : "scorched_log" },
     "blocks" : {
         "block" : "minecraft:spruce_log",
         "shelf" : "minecraft:spruce_shelf"

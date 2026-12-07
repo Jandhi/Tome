@@ -1,6 +1,7 @@
 {
     "id" : "jungle_planks",
     "connections" : {
+        "charred" : "dark_oak_planks",
         "lighter" : "cherry_planks",
         "darker" : "acacia_planks"
     },

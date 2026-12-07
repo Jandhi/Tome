@@ -10,7 +10,7 @@ use crate::outputs::Outputs;
 use crate::render::light::Lighting;
 
 /// `--houses [--culture c] [--seed n] [--count n] [--size s] [--rects "x,z,w,h;..."] [--jetty] [--knee-wall] [--tall-top]
-/// [--variants] [--condition new|aged|decrepit|ruin] [--live] [--px n] [--light day|night|dusk|<0..1>] [--spec file.yaml ...]`: build individual houses and render each one,
+/// [--variants] [--condition new|aged|decrepit|ruin|burnt] [--live] [--px n] [--light day|night|dusk|<0..1>] [--spec file.yaml ...]`: build individual houses and render each one,
 /// under `output/houses/[live-]<culture>-<seed>[...]/`. `--spec` (repeatable) builds
 /// house specs instead, under `output/houses/spec-<stem>[+n][-x<count>]/`: one house per
 /// spec, or `--count N` of each (a sweep: only the spec's open fields vary). The flags fill
@@ -57,7 +57,7 @@ pub async fn run_houses(args: &[String], out: Outputs) -> anyhow::Result<()> {
             .transpose()?,
         condition: arg_after("--condition", 1)
             .map(|c| serde_yaml::from_str::<crate::generator::buildings_v2::condition::Condition>(c)
-                .map_err(|_| anyhow::anyhow!("unknown --condition {c} (new|aged|decrepit|ruin)")))
+                .map_err(|_| anyhow::anyhow!("unknown --condition {c} (new|aged|decrepit|ruin|burnt)")))
             .transpose()?,
         variants: args.iter().any(|a| a == "--variants"),
         live: args.iter().any(|a| a == "--live"),

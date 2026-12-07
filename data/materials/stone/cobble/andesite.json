@@ -1,6 +1,7 @@
 {
     "id" : "andesite",
     "connections" : {
+        "charred" : "tuff",
         "darker" : "cobblestone"
     },
     "blocks" : {

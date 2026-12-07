@@ -1,6 +1,6 @@
 {
     "id": "diorite",
-    "connections": {},
+    "connections": { "charred" : "andesite" },
     "blocks": {
         "block": "minecraft:diorite",
         "stairs": "minecraft:diorite_stairs",

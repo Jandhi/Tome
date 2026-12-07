@@ -49,6 +49,10 @@ pub enum GardenLayout {
     /// props, lantern or set piece, the beds tall grass, ferns and bushes,
     /// now and then a self-sown tree. Fence, gate and path stay.
     Overgrown,
+    /// A burnt house's garden (never rolled; the town asks for it): no props,
+    /// lantern, set piece, tree or tufts; the ground burnt to coarse dirt and
+    /// gravel with the odd dead bush. Fence, gate and path stay.
+    Scorched,
 }
 
 /// Furnish garden `me` in place. `cells` are its cells, `building` the id of
@@ -266,7 +270,7 @@ pub async fn furnish_garden(
     let wall_cells = editor.stop_recording();
     let post = style.fence.post.resolve(kit, rng);
     let gate_block = style.fence.gate.resolve(kit, rng);
-    let mut lantern_done = style.fence.corner_lantern_chance.map_or(true, |p| !rng.percent(p)) || layout == GardenLayout::Overgrown;
+    let mut lantern_done = style.fence.corner_lantern_chance.map_or(true, |p| !rng.percent(p)) || matches!(layout, GardenLayout::Overgrown | GardenLayout::Scorched);
     for &c in fence.iter().filter(|c| !walls.contains(c)) {
         let Some(h) = height_at(c) else { continue; };
         if let Some((_, _, g, d)) = gate {
@@ -292,7 +296,7 @@ pub async fn furnish_garden(
     // Props against the house wall: a barrel, a water butt, a composter.
     let mut wall_spots: Vec<Point2D> = by_house.iter().copied().filter(|c| !clear.contains(c)).collect();
     rng.shuffle(&mut wall_spots);
-    let props = if layout == GardenLayout::Overgrown { 0 } else { (cells.len() / 10).clamp(1, 3) };
+    let props = if matches!(layout, GardenLayout::Overgrown | GardenLayout::Scorched) { 0 } else { (cells.len() / 10).clamp(1, 3) };
     let mut placed: Vec<Point2D> = Vec::new();
     for c in wall_spots {
         if placed.len() >= props {
@@ -328,7 +332,7 @@ pub async fn furnish_garden(
 
     // Now and then a rare feature, on a clear patch of bed off the wall.
     let mut special = None;
-    if !matches!(layout, GardenLayout::WorkYard | GardenLayout::Overgrown) && !style.specials.is_empty() && rng.percent(style.special_chance) {
+    if !matches!(layout, GardenLayout::WorkYard | GardenLayout::Overgrown | GardenLayout::Scorched) && !style.specials.is_empty() && rng.percent(style.special_chance) {
         let name = rng.choose(&style.specials).clone();
         let r = set_pieces::radius(&name).unwrap_or(1);
         let bed_set: HashSet<Point2D> = bed.iter().copied().collect();
@@ -371,7 +375,7 @@ pub async fn furnish_garden(
     let near = |a: Point2D, b: Point2D, r: i32| (a.x - b.x).abs().max((a.y - b.y).abs()) <= r;
     let mut big_trees: Vec<Point2D> = Vec::new();
     let trees_here = match layout {
-        GardenLayout::Courtyard => false,
+        GardenLayout::Courtyard | GardenLayout::Scorched => false,
         GardenLayout::Zen => rng.percent(50),
         _ => style.trees.shade_trees,
     };
@@ -697,6 +701,29 @@ pub async fn furnish_garden(
                     put(editor, c.x, h, c.y, "minecraft:fern").await;
                 } else if r < 0.63 {
                     put(editor, c.x, h, c.y, "minecraft:oak_leaves[persistent=true]").await;
+                }
+                occupied.insert(c);
+            }
+        }
+        GardenLayout::Scorched => {
+            // Burnt ground over the whole garden (the path stays): coarse
+            // dirt and gravel in patches, a dead bush here and there.
+            for &c in inner.iter().filter(|c| !clear.contains(c)) {
+                let Some(h) = height_at(c) else { continue; };
+                let ground = editor.current_block_id(Point3D::new(c.x, h - 1, c.y));
+                let soil = ground.as_ref().is_some_and(|g| {
+                    let n = g.as_str().trim_start_matches("minecraft:");
+                    matches!(n, "grass_block" | "dirt" | "podzol" | "rooted_dirt" | "moss_block" | "farmland")
+                });
+                let r = hash01(c.x, c.y, salt ^ 0x6B);
+                if soil {
+                    let burnt = if value_noise(c, 2, salt ^ 0x6C) > 0.55 { "minecraft:gravel" } else { "minecraft:coarse_dirt" };
+                    if r < 0.8 {
+                        put_forced(editor, c.x, h - 1, c.y, burnt).await;
+                    }
+                }
+                if r > 0.94 {
+                    put(editor, c.x, h, c.y, "minecraft:dead_bush").await;
                 }
                 occupied.insert(c);
             }

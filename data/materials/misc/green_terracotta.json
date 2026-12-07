@@ -1,6 +1,6 @@
 {
     "id" : "green_terracotta",
-    "connections" : {},
+    "connections" : { "charred" : "brown_terracotta" },
     "blocks" : {
         "block" : "minecraft:green_terracotta"
     }

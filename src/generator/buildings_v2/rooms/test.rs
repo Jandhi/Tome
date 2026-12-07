@@ -2108,6 +2108,7 @@ async fn pipeline_invariants_property_test_conditions() {
     for culture in [Culture::Medieval, Culture::Japanese, Culture::Desert] {
         let (mut holes, mut panes, mut walls, mut webs) = (0u32, 0u32, 0u32, 0u32);
         let (mut partial, mut roofless, mut ruins) = (0u32, 0u32, 0u32);
+        let mut charred = 0u32;
         // Door cells as each street builds them (doors are never weathered).
         fn door_blocks(house: &crate::generator::buildings_v2::HouseOutput, editor: &crate::editor::Editor) -> Vec<(Point3D, String)> {
             let mut out = Vec::new();
@@ -2129,7 +2130,7 @@ async fn pipeline_invariants_property_test_conditions() {
                 aged_doors.extend(door_blocks(house, editor));
             }).await;
             let mut decrepit_doors = Vec::new();
-            street(&data, culture, Condition::Decrepit, seed, build_area, bounds, &mut |i, house, editor| {
+            let decrepit = street(&data, culture, Condition::Decrepit, seed, build_area, bounds, &mut |i, house, editor| {
                 decrepit_doors.extend(door_blocks(house, editor));
                 let d = house.damage;
                 holes += d.roof_holes;
@@ -2139,7 +2140,8 @@ async fn pipeline_invariants_property_test_conditions() {
                 assert!(!house.npc_anchors.is_empty() || house.room_plan.rooms.is_empty(), "{culture:?} seed {seed} building {i}: no NPC anchors");
             }).await;
             assert_eq!(aged_doors, decrepit_doors, "{culture:?} seed {seed}: decrepit damage touched a door");
-            street(&data, culture, Condition::Ruin, seed, build_area, bounds, &mut |i, house, _| {
+            assert_eq!(floating_webs(&decrepit), Vec::<Point3D>::new(), "{culture:?} seed {seed}: decrepit cobwebs with nothing above or beside");
+            let ruined = street(&data, culture, Condition::Ruin, seed, build_area, bounds, &mut |i, house, _| {
                 assert!(house.npc_anchors.is_empty(), "{culture:?} seed {seed} building {i}: a ruin has NPC anchors");
                 ruins += 1;
                 if house.damage.severity < 0.4 {
@@ -2149,10 +2151,39 @@ async fn pipeline_invariants_property_test_conditions() {
                 }
                 assert!(house.damage.removed > 0, "{culture:?} seed {seed} building {i}: nothing collapsed");
             }).await;
+            assert_eq!(floating_webs(&ruined), Vec::<Point3D>::new(), "{culture:?} seed {seed}: ruin cobwebs with nothing above or beside");
+            // Burnt houses: collapsed by fire (`check_ruin` inside
+            // `build_house`), empty, charred, and nothing grown back.
+            street(&data, culture, Condition::Burnt, seed, build_area, bounds, &mut |i, house, _| {
+                let d = house.damage;
+                assert!(house.npc_anchors.is_empty(), "{culture:?} seed {seed} building {i}: a burnt house has NPC anchors");
+                assert!(d.removed > 0, "{culture:?} seed {seed} building {i}: nothing burnt");
+                assert_eq!((d.cobwebs, d.vines, d.plants), (0, 0, 0), "{culture:?} seed {seed} building {i}: growth after a fire");
+                charred += d.charred;
+            }).await;
         }
+        assert!(charred > 0, "{culture:?}: no burnt house charred anything");
         println!("{culture:?}: decrepit roof holes {holes}, panes {panes}, wall holes {walls}, cobwebs {webs}; ruins {ruins} ({partial} partial, {roofless} roofless)");
         assert!(holes > 0 && panes + walls > 0 && webs > 0, "{culture:?}: decrepit damage missing");
         assert!(partial > 0 && roofless > 0, "{culture:?}: ruins don't span partial to roofless ({partial}, {roofless} of {ruins})");
+    }
+
+    /// Cobwebs (from a street's placed blocks) with no block above them or on
+    /// any side: a web hanging in the open.
+    fn floating_webs(blocks: &[(Point3D, String)]) -> Vec<Point3D> {
+        let at: crate::util::HashMap<Point3D, &str> = blocks.iter().map(|(p, b)| (*p, b.as_str())).collect();
+        let solid = |p: Point3D| at.get(&p).is_some_and(|b| !b.starts_with("BlockID(\"minecraft:air\")"));
+        let mut out: Vec<Point3D> = blocks
+            .iter()
+            .filter(|(_, b)| b.contains("minecraft:cobweb"))
+            .map(|(p, _)| *p)
+            .filter(|&p| {
+                let sides = [Point3D::new(1, 0, 0), Point3D::new(-1, 0, 0), Point3D::new(0, 0, 1), Point3D::new(0, 0, -1)];
+                !solid(p + Point3D::new(0, 1, 0)) || !sides.iter().any(|d| solid(p + *d))
+            })
+            .collect();
+        out.sort_by_key(|p| (p.x, p.y, p.z));
+        out
     }
 
     // Deterministic: the same seed builds the same ruins.

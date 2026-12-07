@@ -1,0 +1,10 @@
+{
+    "id" : "charred_log",
+    "connections" : { "charred" : "ashen_log" },
+    "blocks" : {
+        "block" : {
+            "minecraft:dark_oak_wood" : 0.7,
+            "minecraft:stripped_dark_oak_wood" : 0.3
+        }
+    }
+}

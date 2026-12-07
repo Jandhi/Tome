@@ -93,15 +93,15 @@ pub struct RuinCut {
     pub rubble: Vec<Point3D>,
 }
 
-fn rand01(rng: &mut RNG) -> f32 {
+pub(super) fn rand01(rng: &mut RNG) -> f32 {
     rng.rand_i32(100_000) as f32 / 100_000.0
 }
 
-fn name(id: &BlockID) -> &str {
+pub(super) fn name(id: &BlockID) -> &str {
     id.as_str().trim_start_matches("minecraft:")
 }
 
-fn is_light(id: &BlockID) -> bool {
+pub(super) fn is_light(id: &BlockID) -> bool {
     let n = name(id);
     ["torch", "lantern", "candle", "campfire", "glowstone", "shroomlight", "end_rod", "redstone_lamp", "froglight"]
         .iter()
@@ -118,7 +118,7 @@ fn always_goes(id: &BlockID) -> bool {
             .any(|k| n.contains(k))
 }
 
-fn is_glass(id: &BlockID) -> bool {
+pub(super) fn is_glass(id: &BlockID) -> bool {
     name(id).contains("glass")
 }
 
@@ -655,7 +655,7 @@ fn rubble_block(block: &Block, materials: &Materials<'_>, rng: &mut RNG) -> Bloc
 /// The blocks of `house` (build-area local, air skipped) not held up: not
 /// connected to the ground through other blocks, or missing the block they
 /// stand on or hang from. Sorted. Reads only; the caller clears them.
-fn unsupported(editor: &Editor, house: &[Point3D]) -> Vec<Point3D> {
+pub(super) fn unsupported(editor: &Editor, house: &[Point3D]) -> Vec<Point3D> {
     let mut nodes: HashSet<Point3D> = house.iter().copied().filter(|p| !is_air(editor, *p)).collect();
     let mut gone: HashSet<Point3D> = HashSet::default();
     let down = Point3D::new(0, -1, 0);
@@ -690,7 +690,7 @@ fn unsupported(editor: &Editor, house: &[Point3D]) -> Vec<Point3D> {
 
 /// The `nodes` connected to the ground: flood fill from every node resting
 /// on something outside `nodes` that isn't `empty` (the terrain).
-fn grounded(nodes: &HashSet<Point3D>, empty: &dyn Fn(Point3D) -> bool) -> HashSet<Point3D> {
+pub(super) fn grounded(nodes: &HashSet<Point3D>, empty: &dyn Fn(Point3D) -> bool) -> HashSet<Point3D> {
     let down = Point3D::new(0, -1, 0);
     let mut sorted: Vec<Point3D> = nodes.iter().copied().collect();
     sorted.sort_by_key(|p| (p.x, p.y, p.z));
