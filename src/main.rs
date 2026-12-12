@@ -220,6 +220,31 @@ async fn main() {
         }
         return;
     }
+    if args.iter().any(|a| a == "--save") {
+        let Some(world_dir) = arg_after("--save", 1) else {
+            eprintln!("usage: --save <world_dir> [out_dir] [--region x,z,w,h] [--px N] [--light day|night|dusk|<0..1>]");
+            std::process::exit(2);
+        };
+        let out_dir = arg_after("--save", 2).filter(|d| !d.starts_with("--"));
+        let parsed = (|| -> anyhow::Result<_> {
+            let region = arg_after("--region", 1).map(cli::render::parse_region).transpose()?;
+            let px = arg_after("--px", 1).map(str::parse::<u32>).transpose()?.filter(|&p| p > 0);
+            let lighting = arg_after("--light", 1).map(crate::render::light::Lighting::parse).transpose().map_err(|e| anyhow::anyhow!("{e}"))?;
+            Ok((region, px, lighting))
+        })();
+        let (region, px, lighting) = match parsed {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("{e:#}");
+                std::process::exit(2);
+            }
+        };
+        if let Err(e) = cli::save::render_save(world_dir, out_dir, region, px, lighting) {
+            eprintln!("Save render failed: {e:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if args.iter().any(|a| a == "--view") {
         let Some(scene_path) = arg_after("--view", 1) else {
             eprintln!("usage: --view <path.scene> [out.html] [--light day|night|dusk|<0..1>]");

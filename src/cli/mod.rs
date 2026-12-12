@@ -7,6 +7,7 @@ pub mod live;
 pub mod offline;
 pub mod ramps;
 pub mod render;
+pub mod save;
 pub mod view;
 
 use crate::editor::Editor;
