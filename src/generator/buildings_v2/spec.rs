@@ -30,7 +30,8 @@
 //! | `weathering` | not drawn: `heavy` |
 //! | `condition` | not drawn: `aged` (a town rolls it from the district's vibe, `districts::vibe`) |
 //! | `roof_gradient`, `roof_weathering` | not drawn: none and off (`roof::finish`) |
-//! | `dormers`, `roof_trim` | not drawn: on for medieval, off otherwise (`Culture::roof_detail`; gable roofs only, dormers need a stair or double pitch and a long enough eave) |
+//! | `dormers` | not drawn: on for medieval, off otherwise (`Culture::roof_detail`; gable roofs only, dormers need a stair or double pitch and a long enough eave) |
+//! | `roof_trim` | not drawn: off (gable roofs only) |
 //! | `timber` | `timber` (medieval; plain elsewhere) |
 //! | `cellar` | `cellar`: the size class's chance and a uniform theme |
 //! | `rooms` | `rooms` / `attic`: the size class's room rules |

@@ -240,7 +240,8 @@ pub struct BuildingContext {
     pub wetness: f32,
     /// Gable dormers on stair- and double-pitch gable roofs. See `roof::dormer`. On by default per `Culture::roof_detail`.
     pub dormers: bool,
-    /// Roof outline (eaves, verges, ridge) in the secondary roof material. Default as `dormers`.
+    /// Roof outline (eaves, verges, ridge) in the secondary roof material, as
+    /// stairs and slabs. Off by default: the roof's courses make its edges.
     pub roof_trim: bool,
     /// How the roof surface is shaded (`roof::finish`). None by default.
     pub roof_gradient: roof::finish::RoofGradient,
@@ -295,7 +296,7 @@ impl BuildingContext {
             condition: condition::Condition::default(),
             wetness: culture.home_climate().base_wetness(),
             dormers: culture.roof_detail(),
-            roof_trim: culture.roof_detail(),
+            roof_trim: false,
             roof_gradient: Default::default(),
             roof_weathering: false,
             back_door: false,

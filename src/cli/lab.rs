@@ -176,6 +176,8 @@ struct Picks {
     roof_gradient: Option<String>,
     #[serde(default)]
     roof_weathering: bool,
+    #[serde(default)]
+    roof_trim: bool,
 }
 
 #[derive(Serialize)]
@@ -218,6 +220,9 @@ fn spec_yaml(p: &Picks) -> anyhow::Result<String> {
     }
     if p.roof_weathering {
         put("roof_weathering", true.into());
+    }
+    if p.roof_trim {
+        put("roof_trim", true.into());
     }
     for (k, v) in [("size", &p.size), ("weathering", &p.weathering), ("condition", &p.condition), ("roof_gradient", &p.roof_gradient)] {
         if let Some(v) = set(v) {

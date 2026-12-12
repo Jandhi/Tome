@@ -82,7 +82,7 @@ fits its street. A spec too big for every lot is reported as not built; see
 | `weathering` | `none`, `light`, `heavy` | heavy |
 | `condition` | `new`, `aged`, `decrepit`, `ruin`, `burnt` | aged |
 | `dormers` | `true`, `false` | on for medieval, off otherwise |
-| `roof_trim` | `true`, `false` | on for medieval, off otherwise |
+| `roof_trim` | `true`, `false` | off |
 | `roof_gradient` | `none`, `courses` | none |
 | `roof_weathering` | `true`, `false` | off |
 | `site` | `{ origin: [x, z], front_door }`, mostly written by the generator | where the house stood; `origin` places it in a settlement (see below) |
@@ -129,9 +129,9 @@ roof: { hipped: slab }     # pitch: slab or stairs
 `{ gable: stepped }` and `{ gable: stepped_double }` are the stairs and double
 roofs built of full blocks: same pitch, eaves, gable walls, chimney, dormers
 and attic, but every course a block step with a lit top and a shaded front, so
-a roof blend's planks and stripped wood both show. With `roof_trim` the outline
-(eaves, verges, ridge) keeps its stairs and slabs round the stepped field, and a
-dormer's front edge does too. Medieval houses draw these instead of plain
+a roof blend's planks and stripped wood both show. With `roof_trim: true` the
+outline (eaves, verges, ridge) is drawn in stairs and slabs of the trim material
+round the stepped field, and a dormer's front edge is too. Medieval houses draw these instead of plain
 `stairs` and `double`, which still build when pinned (with a `note:`).
 
 Only the steep pitches (`double`, `stepped_double`) have an attic, so `attic` always
@@ -310,7 +310,8 @@ one (a settlement run prints a note when that happens).
   and its eave is clear of wings and gable ends, so slab roofs and small
   houses build without.
 - `roof_trim: true` draws a gable roof's outline (the overhang ring and the
-  ridge, and a dormer's front edge) in the roof palette's `secondary_roof`.
+  ridge, and a dormer's front edge) in the roof palette's `secondary_roof`, as
+  stairs and slabs (on a stepped roof too). Off by default.
   A plank trim takes the house's own planks (`primary_wood`) unless the roof
   surface is already made of them, so the eaves match the frame.
 - `roof_gradient: courses` darkens the courses towards the eaves, up to two
