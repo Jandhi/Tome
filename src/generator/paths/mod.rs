@@ -1,5 +1,6 @@
 mod a_star;
 mod grid_route;
+#[cfg(test)]
 mod test;
 mod routing;
 mod path;

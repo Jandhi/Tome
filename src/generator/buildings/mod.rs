@@ -1,4 +1,5 @@
 mod grid;
+#[cfg(test)]
 mod test;
 mod shape;
 mod placement;

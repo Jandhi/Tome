@@ -3,6 +3,7 @@ mod command_response;
 mod positioned_block;
 mod buildarea;
 mod biome;
+#[cfg(test)]
 mod test;
 mod entity;
 mod height_map;

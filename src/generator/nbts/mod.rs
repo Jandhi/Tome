@@ -1,5 +1,6 @@
 mod place;
 mod nbt;
+#[cfg(test)]
 mod test;
 mod transform;
 mod rotation;
