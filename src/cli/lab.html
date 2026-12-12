@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tome palette lab</title>
+<style>
+  :root {
+    --bg: #eceff3; --panel: #ffffff; --ink: #1d232b; --muted: #66707c; --line: #d6dbe2;
+    --accent: #2f6fd6; --accent-ink: #ffffff; --warn: #b3261e;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px; color: var(--ink);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); height: 100vh; display: grid;
+         grid-template-columns: 290px 1fr 300px; grid-template-rows: 1fr 132px; }
+  aside, #spec { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 14px 16px; }
+  #spec { border-right: 0; border-left: 1px solid var(--line); grid-row: 1 / 3; grid-column: 3; }
+  aside { grid-row: 1 / 3; }
+  h1 { font-size: 16px; margin: 0 0 12px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 6px; }
+  label { display: block; margin: 8px 0 3px; font-weight: 600; }
+  label small { font-weight: 400; color: var(--muted); }
+  select, input[type=number] { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font: inherit; }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .row > * { flex: 1; }
+  .row button { flex: 0 0 auto; }
+  .check { display: flex; gap: 6px; align-items: center; margin: 8px 0; font-weight: 400; }
+  button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); width: 100%; padding: 9px; font-weight: 600; margin-top: 14px; }
+  button:disabled { opacity: .55; cursor: default; }
+  .pool { color: var(--muted); font-size: 12px; margin-top: 2px; min-height: 14px; }
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  #tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 12px 6px; }
+  #tabs button { padding: 3px 9px; font-size: 12px; }
+  #tabs button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  #stage { flex: 1; display: flex; gap: 10px; padding: 0 12px 10px; min-height: 0; }
+  .pane { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .pane header { padding: 6px 10px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; }
+  .pane .img { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: auto; background: #f6f7f9; }
+  .pane img { max-width: 100%; max-height: 100%; image-rendering: pixelated; }
+  .pane img.zoom { max-width: none; max-height: none; }
+  #pinned { display: none; }
+  #status { color: var(--muted); font-size: 12px; margin-top: 8px; min-height: 16px; }
+  #status.err { color: var(--warn); white-space: pre-wrap; }
+  #history { grid-column: 2; display: flex; gap: 8px; overflow-x: auto; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--panel); }
+  .h { flex: 0 0 auto; width: 150px; border: 2px solid transparent; border-radius: 6px; cursor: pointer; background: #f6f7f9; position: relative; }
+  .h.on { border-color: var(--accent); }
+  .h img { width: 100%; height: 78px; object-fit: contain; image-rendering: pixelated; display: block; }
+  .h div { font-size: 11px; padding: 2px 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .h .pin { position: absolute; top: 2px; right: 2px; padding: 0 5px; font-size: 11px; }
+  pre { font-size: 12px; white-space: pre-wrap; margin: 0; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Palette lab</h1>
+  <label>Culture</label>
+  <select id="culture"></select>
+  <label>Style <small>(sets the pools below)</small></label>
+  <select id="style"></select>
+
+  <h2>Palettes</h2>
+  <label class="check"><input type="checkbox" id="all"> Show every palette, not just this culture's</label>
+  <div id="palettes"></div>
+
+  <h2>House</h2>
+  <label>Roof shape</label><select id="roof_shape"></select>
+  <label>Roof gradient <small>(along the roof's shade chain)</small></label><select id="roof_gradient"></select>
+  <label class="check"><input type="checkbox" id="roof_weathering"> Roof weathering (moss, worn steps)</label>
+  <label>Size</label><select id="size"></select>
+  <label>Weathering</label><select id="weathering"></select>
+  <label>Condition</label><select id="condition"></select>
+  <label>Seed</label>
+  <div class="row"><input type="number" id="seed"><button id="reroll" title="New seed">New</button></div>
+
+  <label class="check"><input type="checkbox" id="auto" checked> Render on every change</label>
+  <button class="primary" id="go">Render</button>
+  <div id="status"></div>
+</aside>
+
+<main>
+  <div id="tabs"></div>
+  <div id="stage">
+    <div class="pane" id="current"><header><span id="cur-label">Nothing rendered yet</span><span id="cur-time"></span></header>
+      <div class="img"><span class="empty">Pick options and press Render</span></div></div>
+    <div class="pane" id="pinned"><header><span id="pin-label"></span><button id="unpin" style="padding:0 6px;font-size:11px">Close</button></header>
+      <div class="img"></div></div>
+  </div>
+</main>
+<div id="history"></div>
+
+<section id="spec"><h1>Resolved spec</h1><pre id="spec-text" class="empty">Open picks show here as they were drawn.</pre></section>
+
+<script>
+const PARTS = [["base", "Walls (base)"], ["wood", "Wood"], ["stone", "Stone"], ["roof", "Roof"], ["accent", "Accent"]];
+const VIEW_ORDER = ["iso_se", "iso_sw", "iso_nw", "iso_ne", "top", "elev_south", "elev_north", "elev_east", "elev_west", "rooms", "cutaways"];
+let opts, history = [], current = null, pinned = null, view = "iso_se", zoom = false, busy = false, queued = false;
+const $ = id => document.getElementById(id);
+
+function fill(sel, items, open, keep) {
+  const prev = keep ? sel.value : "";
+  sel.innerHTML = "";
+  if (open !== null) sel.add(new Option(open, ""));
+  for (const it of items) {
+    const [v, t] = Array.isArray(it) ? it : [it, it];
+    sel.add(new Option(t, v));
+  }
+  if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+}
+
+function culture() { return opts.cultures[$("culture").value]; }
+function style() { return culture().styles.find(s => s.key === $("style").value); }
+
+function buildPalettes() {
+  const box = $("palettes");
+  box.innerHTML = "";
+  for (const [k, title] of PARTS) {
+    const l = document.createElement("label"); l.textContent = title;
+    const s = document.createElement("select"); s.id = "p_" + k;
+    const pool = document.createElement("div"); pool.className = "pool"; pool.id = "pool_" + k;
+    box.append(l, s, pool);
+    s.addEventListener("change", changed);
+  }
+}
+
+function refreshPalettes(keep) {
+  const all = $("all").checked;
+  const st = style();
+  for (const [k] of PARTS) {
+    const list = all ? (opts.all_palettes[k] || []) : (culture().palettes[k] || []);
+    let open = "— from style —";
+    let poolText = "";
+    if ($("style").value === "default") { open = "— culture default —"; }
+    else if (st) {
+      const pool = k === "base" ? [st.base] : st[k];
+      poolText = pool.length ? "style pool: " + pool.join(", ") : "style pool: none (base palette's)";
+    } else { open = "— random —"; }
+    fill($("p_" + k), list, open, keep);
+    $("pool_" + k).textContent = $("p_" + k).value ? "" : poolText;
+  }
+}
+
+function refreshCulture(keep) {
+  const c = culture();
+  const styles = c.styles.map(s => [s.key, s.name + (s.rare ? " (rare)" : "")]);
+  fill($("style"), [["default", "Default (culture palette)"], ...styles], "— random style —", keep);
+  fill($("roof_shape"), $("all").checked ? opts.all_roofs : c.roofs, "— random —", keep);
+  refreshPalettes(keep);
+}
+
+function picks() {
+  const p = { culture: $("culture").value, seed: Number($("seed").value) || 0,
+              style: $("style").value, roof_shape: $("roof_shape").value, size: $("size").value,
+              weathering: $("weathering").value, condition: $("condition").value,
+              roof_gradient: $("roof_gradient").value, roof_weathering: $("roof_weathering").checked };
+  for (const [k] of PARTS) p[k] = $("p_" + k).value;
+  return p;
+}
+
+function label(p) {
+  const bits = [p.style || "random style"];
+  for (const [k] of PARTS) if (p[k]) bits.push(p[k]);
+  if (p.roof_shape) bits.push(p.roof_shape);
+  if (p.roof_gradient && p.roof_gradient !== "none") bits.push(p.roof_gradient);
+  if (p.roof_weathering) bits.push("mossy");
+  return bits.join(" · ");
+}
+
+function viewsOf(r) {
+  const prefix = `lab_${r.id}_00_`;
+  const names = r.images.map(f => f.slice(prefix.length, -4));
+  const known = VIEW_ORDER.filter(v => names.includes(v));
+  const rest = names.filter(v => !VIEW_ORDER.includes(v)).sort();
+  return [...known, ...rest];
+}
+
+function imgUrl(r, v) { return `/api/img/${r.id}/lab_${r.id}_00_${v}.png`; }
+
+function showPane(pane, r, labelText) {
+  const box = pane.querySelector(".img");
+  box.innerHTML = "";
+  if (!r) return;
+  const v = viewsOf(r).includes(view) ? view : "iso_se";
+  const img = new Image();
+  img.src = imgUrl(r, v);
+  img.className = zoom ? "zoom" : "";
+  img.title = "Click to toggle actual size";
+  img.onclick = () => { zoom = !zoom; render(); };
+  box.append(img);
+  pane.querySelector("header span").textContent = labelText;
+}
+
+function render() {
+  const tabs = $("tabs");
+  tabs.innerHTML = "";
+  if (current) {
+    for (const v of viewsOf(current)) {
+      const b = document.createElement("button");
+      b.textContent = v.replace(/_/g, " ");
+      b.className = v === view ? "on" : "";
+      b.onclick = () => { view = v; render(); };
+      tabs.append(b);
+    }
+    showPane($("current"), current, `#${current.id} · ${label(current.picks)}`);
+    $("cur-time").textContent = current.seconds.toFixed(1) + " s";
+    $("spec-text").textContent = current.spec || "(no spec written)";
+    $("spec-text").className = "";
+  }
+  $("pinned").style.display = pinned ? "flex" : "none";
+  if (pinned) showPane($("pinned"), pinned, `pinned #${pinned.id} · ${label(pinned.picks)}`);
+  const h = $("history");
+  h.innerHTML = "";
+  for (const r of [...history].reverse()) {
+    const d = document.createElement("div");
+    d.className = "h" + (current && r.id === current.id ? " on" : "");
+    d.innerHTML = `<img src="${imgUrl(r, "iso_se")}"><div title="${label(r.picks)}">#${r.id} ${label(r.picks)}</div>`;
+    const pin = document.createElement("button"); pin.className = "pin"; pin.textContent = "pin"; pin.title = "Show next to the current render";
+    pin.onclick = e => { e.stopPropagation(); pinned = r; render(); };
+    d.append(pin);
+    d.onclick = () => { current = r; render(); };
+    h.append(d);
+  }
+}
+
+async function go() {
+  if (busy) { queued = true; return; }
+  busy = true; $("go").disabled = true;
+  const p = picks();
+  $("status").className = ""; $("status").textContent = "Building…";
+  try {
+    const res = await fetch("/api/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) });
+    const text = await res.text();
+    if (!res.ok) throw new Error(text);
+    const r = JSON.parse(text);
+    r.picks = p;
+    history.push(r); current = r;
+    $("status").textContent = `#${r.id} built in ${r.seconds.toFixed(1)} s`;
+    render();
+  } catch (e) {
+    $("status").className = "err"; $("status").textContent = e.message;
+  } finally {
+    busy = false; $("go").disabled = false;
+    if (queued) { queued = false; go(); }
+  }
+}
+
+function changed() { if ($("auto").checked) go(); }
+
+async function init() {
+  opts = await (await fetch("/api/options")).json();
+  fill($("culture"), Object.keys(opts.cultures), null);
+  if (opts.cultures.medieval) $("culture").value = "medieval";
+  fill($("size"), opts.sizes, "— random —"); $("size").value = "house";
+  fill($("weathering"), opts.weathering, "— default —");
+  fill($("condition"), opts.conditions, "— default —");
+  fill($("roof_gradient"), opts.roof_gradients, null);
+  $("seed").value = Math.floor(Math.random() * 1e6);
+  buildPalettes();
+  refreshCulture(false);
+  $("culture").onchange = () => { refreshCulture(false); changed(); };
+  $("style").onchange = () => { refreshPalettes(true); changed(); };
+  $("all").onchange = () => refreshCulture(true);
+  for (const id of ["roof_shape", "roof_gradient", "roof_weathering", "size", "weathering", "condition", "seed"]) $(id).addEventListener("change", changed);
+  for (const [k] of PARTS) $("p_" + k).addEventListener("change", () => refreshPalettes(true));
+  $("reroll").onclick = () => { $("seed").value = Math.floor(Math.random() * 1e6); changed(); };
+  $("go").onclick = go;
+  $("unpin").onclick = () => { pinned = null; render(); };
+  document.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) go(); });
+}
+init();
+</script>
+</body>
+</html>

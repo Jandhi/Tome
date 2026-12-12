@@ -5,3 +5,4 @@
 offline = "run --profile fast -- --offline"
 render = "run --profile fast -- --render"
 view = "run --profile fast -- --view"
+lab = "run --profile fast --features visualizer -- --lab"

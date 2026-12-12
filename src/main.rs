@@ -146,6 +146,22 @@ async fn main() {
         }
         return;
     }
+    if args.iter().any(|a| a == "--lab") {
+        #[cfg(feature = "visualizer")]
+        {
+            let port = arg_after("--lab", 1).and_then(|p| p.parse::<u16>().ok()).unwrap_or(7878);
+            if let Err(e) = cli::lab::run_lab(port).await {
+                eprintln!("Lab failed: {e:#}");
+                std::process::exit(1);
+            }
+        }
+        #[cfg(not(feature = "visualizer"))]
+        {
+            eprintln!("--lab needs the visualizer feature: cargo lab (or cargo run --profile fast --features visualizer -- --lab)");
+            std::process::exit(2);
+        }
+        return;
+    }
     if args.iter().any(|a| a == "--ramps") {
         let out_dir = arg_after("--ramps", 1).filter(|a| !a.starts_with("--"));
         if let Err(e) = cli::ramps::run_ramps(out_dir, arg_after("--blocks", 1)) {
