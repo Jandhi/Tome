@@ -121,6 +121,9 @@ pub(super) async fn place_gable_roof(
     pitch: GablePitch,
     detail: RoofDetail,
 ) -> (Vec<Point2D>, Vec<RoofHeightmap>, usize) {
+    // A stepped roof is a stairs roof with full-block courses.
+    let stepped = pitch.is_stepped();
+    let pitch = pitch.geometry();
     let editor: &Editor = &*ctx.editor;
     let data = ctx.data;
     let palette = ctx.palette;
@@ -209,7 +212,7 @@ pub(super) async fn place_gable_roof(
 
         // Place roof surface and fill (group_rects uses original rects for overhang detection)
         place_roof_blocks(
-            editor, &combined_hm, roof_y, pitch, &group_rects, &higher_rects,
+            editor, &combined_hm, roof_y, pitch, stepped, &group_rects, &higher_rects,
             &dormers.owned, detail.trim, data, palette, rng,
         ).await;
         place_dormers(editor, &group_dormers, roof_y, detail.trim, data, palette, rng).await;
@@ -297,8 +300,8 @@ async fn place_chimney(
     // the adjacent up-slope slab, so shelves at surface_y+1 would overwrite it.
     let chimney_height: i32 = match pitch {
         GablePitch::Slab => 2,
-        GablePitch::Stairs => 2,
-        GablePitch::Double => 3,
+        GablePitch::Stairs | GablePitch::Stepped => 2,
+        GablePitch::Double | GablePitch::SteppedDouble => 3,
     };
 
     // Find candidates: inside the rect (not edge), not on the ridge, not at the eave

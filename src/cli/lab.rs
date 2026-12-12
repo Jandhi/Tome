@@ -130,7 +130,7 @@ async fn options() -> Json<Value> {
             }));
         }
         let roofs: &[&str] = match culture {
-            Culture::Medieval => &["gable:slab", "gable:stairs", "gable:double"],
+            Culture::Medieval => &["gable:slab", "gable:stairs", "gable:stepped", "gable:double", "gable:stepped_double"],
             Culture::Japanese => &["irimoya", "hipped:slab", "hipped:stairs"],
             Culture::Desert => &["flat"],
         };
@@ -139,7 +139,7 @@ async fn options() -> Json<Value> {
     Json(json!({
         "cultures": cultures,
         "all_palettes": palette_files(),
-        "all_roofs": ["gable:slab", "gable:stairs", "gable:double", "hipped:slab", "hipped:stairs", "irimoya", "flat"],
+        "all_roofs": ["gable:slab", "gable:stairs", "gable:stepped", "gable:double", "gable:stepped_double", "hipped:slab", "hipped:stairs", "irimoya", "flat"],
         "sizes": ["cottage", "house", "hall", "manor"],
         "weathering": ["none", "light", "heavy"],
         "conditions": ["new", "aged", "decrepit", "ruin"],

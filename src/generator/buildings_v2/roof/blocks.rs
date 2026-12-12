@@ -55,11 +55,14 @@ pub fn is_ridge(hm: &RoofHeightmap, x: i32, z: i32) -> bool {
 /// - Overhang gets only the surface block, no fill.
 /// - Overhang brackets vary by pitch.
 /// - `skip` cells get nothing; `trim` draws the outline in the secondary roof material.
+/// - `stepped` lays the slope and the ridge in full blocks instead of stairs
+///   and a ridge slab; trim cells (with `trim` on) keep the stair shapes.
 pub async fn place_roof_blocks(
     editor: &Editor,
     hm: &RoofHeightmap,
     roof_y: i32,
     pitch: GablePitch,
+    stepped: bool,
     group_rects: &[&Rect2D],
     higher_rects: &[&Rect2D],
     skip: &crate::util::HashSet<Point2D>,
@@ -122,6 +125,10 @@ pub async fn place_roof_blocks(
                 ).await;
             }
 
+            // Trim cells keep the stair and slab shapes on a stepped roof too:
+            // a stair-edged outline round a field of full-block courses.
+            let is_trim = trim_placer.is_some() && is_outline;
+            let stepped = stepped && !is_trim;
             let placer = match trim_placer.as_mut() {
                 Some(t) if is_outline => t,
                 _ => &mut main_placer,
@@ -129,13 +136,17 @@ pub async fn place_roof_blocks(
 
             // Surface block
             if !matches!(pitch, GablePitch::Slab) && is_ridge(hm, x, z) {
-                placer.place_block(
-                    editor,
-                    Point3D::new(x, y_floor, z),
-                    BlockForm::Slab,
-                    Some(&slab_state),
-                    None,
-                ).await;
+                if stepped {
+                    placer.place_block(editor, Point3D::new(x, y_floor, z), BlockForm::Block, None, None).await;
+                } else {
+                    placer.place_block(
+                        editor,
+                        Point3D::new(x, y_floor, z),
+                        BlockForm::Slab,
+                        Some(&slab_state),
+                        None,
+                    ).await;
+                }
 
                 // Double pitch: block below ridge slab (inside footprint)
                 if matches!(pitch, GablePitch::Double) && !is_overhang && y_floor - 1 != roof_y {
@@ -218,13 +229,17 @@ pub async fn place_roof_blocks(
                 let stair_state = std::collections::HashMap::from([
                     ("facing".to_string(), facing.to_string()),
                 ]);
-                placer.place_block(
-                    editor,
-                    Point3D::new(x, y_floor, z),
-                    BlockForm::Stairs,
-                    Some(&stair_state),
-                    None,
-                ).await;
+                if stepped {
+                    placer.place_block(editor, Point3D::new(x, y_floor, z), BlockForm::Block, None, None).await;
+                } else {
+                    placer.place_block(
+                        editor,
+                        Point3D::new(x, y_floor, z),
+                        BlockForm::Stairs,
+                        Some(&stair_state),
+                        None,
+                    ).await;
+                }
 
                 // Double pitch: block below stair (inside footprint, eave and upper stairs)
                 if matches!(pitch, GablePitch::Double) && !is_overhang && h >= 0.0 {
@@ -262,7 +277,7 @@ pub async fn place_roof_blocks(
                         GablePitch::Slab => {
                             // No brackets for slab pitch
                         }
-                        GablePitch::Stairs => {
+                        GablePitch::Stairs | GablePitch::Stepped => {
                             // One upside-down stair below
                             placer.place_block(
                                 editor,
@@ -272,7 +287,7 @@ pub async fn place_roof_blocks(
                                 None,
                             ).await;
                         }
-                        GablePitch::Double => {
+                        GablePitch::Double | GablePitch::SteppedDouble => {
                             // Block + upside-down stair below (stairs, block, inv stair top to bottom)
                             placer.place_block(
                                 editor,

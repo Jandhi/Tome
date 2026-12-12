@@ -67,7 +67,7 @@ fits its street. A spec too big for every lot is reported as not built; see
 | `seed` | any integer | `--houses`: from `--seed` (default 42); settlement: one per road slot |
 | `culture` | `medieval`, `desert`, `japanese` | `--culture` (default `medieval`); in a settlement, the settlement's culture |
 | `size` | `cottage`, `house`, `hall`, `manor` | any of the four; in a settlement, the road tier's sizes |
-| `roof` | `flat`, `irimoya`, `{ gable: slab \| stairs \| double }`, `{ hipped: slab \| stairs }` | from the culture's roofs, weighted by size |
+| `roof` | `flat`, `irimoya`, `{ gable: slab \| stairs \| stepped \| double \| stepped_double }`, `{ hipped: slab \| stairs }` | from the culture's roofs, weighted by size |
 | `palette` | `{ style, base, wood, stone, roof, accent }`, each optional | a style from the culture's catalog, then its material pools |
 | `colour` | a dye colour (below) | from the culture's colour pool |
 | `footprint` | list of rects `{ x, z, w, h, floors }`, core first | a shape for the size class |
@@ -122,9 +122,16 @@ Floors or wings outside these ranges build with a note.
 ```yaml
 roof: flat
 roof: irimoya              # Japanese hip-and-gable
-roof: { gable: stairs }    # pitch: slab (shallow), stairs, double (steep)
+roof: { gable: stairs }    # pitch: slab (shallow), stairs, double (steep), stepped, stepped_double
 roof: { hipped: slab }     # pitch: slab or stairs
 ```
+
+`{ gable: stepped }` and `{ gable: stepped_double }` are the stairs and double
+roofs built of full blocks: same pitch, eaves, gable walls, chimney, dormers
+and attic, but every course a block step with a lit top and a shaded front, so
+a roof blend's planks and stripped wood both show. With `roof_trim` the outline
+(eaves, verges, ridge) keeps its stairs and slabs round the stepped field. They
+are not drawn yet (pinning one prints a `note:` and builds).
 
 Only `{ gable: double }` is steep enough for an attic, so `attic` always
 follows the roof. Leave `attic` out unless you want to say "a roof with an

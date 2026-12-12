@@ -513,7 +513,7 @@ pub fn rotate_footprint(fp: &[RectSpec], from: Cardinal, to: Cardinal) -> Vec<Re
 
 /// Whether a house with this roof has an attic (the pipeline's rule).
 pub fn roof_has_attic(roof: RoofStyle) -> bool {
-    matches!(roof, RoofStyle::Gable(GablePitch::Double))
+    matches!(roof, RoofStyle::Gable(p) if p.geometry() == GablePitch::Double)
 }
 
 /// One house's decisions resolved against its seed and plot: everything
