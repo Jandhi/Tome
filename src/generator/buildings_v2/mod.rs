@@ -95,10 +95,12 @@ impl Culture {
     /// Roof styles to pick from for this culture.
     pub fn roof_styles(&self) -> Vec<RoofStyle> {
         match self {
+            // Stepped courses (full blocks) rather than plain stairs: the
+            // roof blends' stripped wood shows and each course casts a shadow.
             Culture::Medieval => vec![
                 RoofStyle::Gable(GablePitch::Slab),
-                RoofStyle::Gable(GablePitch::Stairs),
-                RoofStyle::Gable(GablePitch::Double),
+                RoofStyle::Gable(GablePitch::Stepped),
+                RoofStyle::Gable(GablePitch::SteppedDouble),
             ],
             Culture::Desert => vec![RoofStyle::Flat],
             Culture::Japanese => vec![
@@ -119,10 +121,10 @@ impl Culture {
         use RoofStyle::{Gable, Hipped, Irimoya};
         use HippedPitch::{Slab, Stairs};
         match self {
-            // Hall/Manor: 1/2 double, 1/3 stairs, 1/6 slab.
+            // Hall/Manor: 1/2 steep, 1/3 stepped, 1/6 slab.
             Culture::Medieval if matches!(size_class, SizeClass::Hall | SizeClass::Manor) => vec![
-                Gable(GablePitch::Double), Gable(GablePitch::Double), Gable(GablePitch::Double),
-                Gable(GablePitch::Stairs), Gable(GablePitch::Stairs), Gable(GablePitch::Slab),
+                Gable(GablePitch::SteppedDouble), Gable(GablePitch::SteppedDouble), Gable(GablePitch::SteppedDouble),
+                Gable(GablePitch::Stepped), Gable(GablePitch::Stepped), Gable(GablePitch::Slab),
             ],
             Culture::Japanese => match size_class {
                 // Cottage: hipped only — the humblest roof.

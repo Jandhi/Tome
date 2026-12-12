@@ -25,7 +25,7 @@ what you care about and leave the rest open:
 ```yaml
 culture: medieval
 size: hall
-roof: { gable: double }
+roof: { gable: stepped_double }
 colour: purple
 cellar: { theme: wine }
 ```
@@ -95,7 +95,7 @@ or palette is allowed (with a note for the roof).
 
 | Culture | Roofs | Colour pool |
 |---|---|---|
-| `medieval` | `{ gable: slab }`, `{ gable: stairs }`, `{ gable: double }` | red, blue, green, yellow, white, black, brown |
+| `medieval` | `{ gable: slab }`, `{ gable: stepped }`, `{ gable: stepped_double }` | red, blue, green, yellow, white, black, brown |
 | `japanese` | `{ hipped: slab }`, `{ hipped: stairs }`, `irimoya` | red, blue, white, black, purple, yellow, green |
 | `desert` | `flat` (square rects get domes) | white, red, green, yellow, light_blue, black |
 
@@ -130,10 +130,11 @@ roof: { hipped: slab }     # pitch: slab or stairs
 roofs built of full blocks: same pitch, eaves, gable walls, chimney, dormers
 and attic, but every course a block step with a lit top and a shaded front, so
 a roof blend's planks and stripped wood both show. With `roof_trim` the outline
-(eaves, verges, ridge) keeps its stairs and slabs round the stepped field. They
-are not drawn yet (pinning one prints a `note:` and builds).
+(eaves, verges, ridge) keeps its stairs and slabs round the stepped field, and a
+dormer's front edge does too. Medieval houses draw these instead of plain
+`stairs` and `double`, which still build when pinned (with a `note:`).
 
-Only `{ gable: double }` is steep enough for an attic, so `attic` always
+Only the steep pitches (`double`, `stepped_double`) have an attic, so `attic` always
 follows the roof. Leave `attic` out unless you want to say "a roof with an
 attic, any of them": `attic: true` with `roof` open draws among the roofs that
 have one. `attic: true` with a roof that has none is an error.
@@ -302,8 +303,8 @@ one (a settlement run prints a note when that happens).
   and has no NPCs. Aged unless pinned in `--houses`;
   a town rolls it from its district's vibe (docs/plans/district_vibes.md).
 - `dormers` (on for medieval unless pinned `false`) asks for gable dormers (a plastered face with a two-high
-  window under a small pitched roof) on the eaves of `{ gable: stairs }` and
-  `{ gable: double }` roofs, front side first, up to three per eave. A request:
+  window under a small pitched roof) on the eaves of stairs, double and
+  stepped gable roofs, front side first, up to three per eave. A request:
   a slope only takes one when it is deep enough for the dormer's ridge to stay
   two rows under the main ridge (stair roofs about 11+ deep, double roofs 7+)
   and its eave is clear of wings and gable ends, so slab roofs and small
@@ -355,7 +356,7 @@ hand-written spec can leave `site` out, or give just `origin` (and
 
 ```yaml
 size: manor
-roof: { gable: double }
+roof: { gable: stepped_double }
 site: { origin: [-9250, -3480], front_door: south }
 ```
 
@@ -382,7 +383,7 @@ Notes do not stop the build; they flag pins the generator itself would never
 make, in case they were a mistake:
 
 ```
-note: roof: irimoya is not a medieval roof ({ gable: slab }, { gable: stairs }, { gable: double }) (built as pinned)
+note: roof: irimoya is not a medieval roof ({ gable: slab }, { gable: stepped }, { gable: stepped_double }) (built as pinned)
 note: footprint[0].floors: 3, but a cottage has 1 (built as pinned)
 ```
 
@@ -405,7 +406,7 @@ culture: medieval
 size: house
 palette: { style: dark_tudor }
 colour: red
-roof: { gable: double }        # steep: has an attic, so each rooms list gets one more entry
+roof: { gable: stepped_double } # steep: has an attic, so each rooms list gets one more entry
 footprint:
 - { x: 0, z: 0, w: 9, h: 7, floors: 2 }
 - { x: 4, z: 7, w: 5, h: 5, floors: 1 }

@@ -34,7 +34,7 @@
 //! | `timber` | `timber` (medieval; plain elsewhere) |
 //! | `cellar` | `cellar`: the size class's chance and a uniform theme |
 //! | `rooms` | `rooms` / `attic`: the size class's room rules |
-//! | `attic` | derived from `roof` (exactly `{ gable: double }` has one); a pin must agree |
+//! | `attic` | derived from `roof` (exactly the steep `{ gable: double }` and `{ gable: stepped_double }` have one); a pin must agree |
 //!
 //! Every pin skips or overrides only its own draw: a stream that draws
 //! several things (the frame's floors, the cellar's roll and stair) still
@@ -168,7 +168,7 @@ pub struct HouseSpec {
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_yaml::with::singleton_map")]
     pub timber: Option<TimberPattern>,
     /// Whether the house has an attic. Derived, not a decision of its own:
-    /// today exactly the `{ gable: double }` roofs have one.
+    /// today exactly the steep gable roofs (`double`, `stepped_double`) have one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attic: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -585,7 +585,7 @@ pub fn resolve(spec: &HouseSpec, seed: HouseSeed, plot_bounds: Rect2D, data: &Lo
                         // An attic inferred from rooms is reported by `check_rooms`.
                         if spec.attic.is_some() {
                             problems.push(format!(
-                                "attic: {a}, but no {} roof {} an attic; pin a roof (only {{ gable: double }} has one)",
+                                "attic: {a}, but no {} roof {} an attic; pin a roof (only {{ gable: double }} and {{ gable: stepped_double }} have one)",
                                 label(culture), if a { "has" } else { "lacks" },
                             ));
                         }
@@ -602,7 +602,7 @@ pub fn resolve(spec: &HouseSpec, seed: HouseSeed, plot_bounds: Rect2D, data: &Lo
     match spec.attic {
         // Already reported when the roof was drawn.
         Some(a) if a != has_attic && spec.roof.is_some() => problems.push(format!(
-            "attic: {a} contradicts roof: {} ({}); the attic follows the roof, only {{ gable: double }} has one",
+            "attic: {a} contradicts roof: {} ({}); the attic follows the roof, only {{ gable: double }} and {{ gable: stepped_double }} have one",
             roof_name(roof), if has_attic { "it has an attic" } else { "it has none" },
         )),
         _ => {}
