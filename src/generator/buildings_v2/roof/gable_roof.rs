@@ -215,7 +215,7 @@ pub(super) async fn place_gable_roof(
             editor, &combined_hm, roof_y, pitch, stepped, &group_rects, &higher_rects,
             &dormers.owned, detail.trim, data, palette, rng,
         ).await;
-        place_dormers(editor, &group_dormers, roof_y, detail.trim, data, palette, rng).await;
+        place_dormers(editor, &group_dormers, roof_y, detail.trim, stepped, data, palette, rng).await;
     }
 
     // For steep (Double) roofs, place hanging lanterns with chains in attic spaces
