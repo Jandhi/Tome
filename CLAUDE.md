@@ -64,6 +64,10 @@ Generation is deterministic in the seed only because generator code imports `cra
 - `BlockedReachable` — not walkable, not placeable, must have a walkable neighbor (furniture approach cells like chest fronts). Check the invariant tests if you're introducing new BR state.
 - `UnblockedReachable` — walkable, not placeable (door entrances, stair landings/approaches, stair tops, attic ladder cells, window ceilings). Use this for cells the player walks *through* or *on*, not cells adjacent to furniture.
 
+## Planning
+
+Plan work in GitHub issues (`gh issue create`, label `enhancement` or `bug`), not in new files under `docs/plans/`. An issue says what's wrong or missing (with a render when it's visual), the idea, where in the code it lands, and a "Done when" list; see #71 for the shape. Images go on the `pr-images` branch under `issues/`. A PR that builds an issue closes it (`Closes #N`). `docs/plans/` only keeps design notes for features already built that code or this file points to; when a plan's work is finished, delete the plan or fold what's still useful into the module doc, and turn any leftovers into issues.
+
 ## Pull requests
 
 A PR should be a single feature at a time.
