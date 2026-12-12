@@ -212,7 +212,7 @@ palette: { style: default }                           # the culture's plain pale
 | Key | What it sets | Values (palette ids, `data/palettes/`) |
 |---|---|---|
 | `style` | everything below, from the style's pools | a style key from the table below, or `default` |
-| `base` | walls, floors, flowers | `medieval_spruce`, `japanese_dark_blackstone`, `japanese_light_cherry`, `japanese_red_lacquer`, `desert_sandstone`, `desert_prismarine` |
+| `base` | walls, floors, flowers | `medieval_spruce`, `medieval_plaster`, `medieval_daub`, `medieval_fieldstone`, `medieval_brick_wall`, `japanese_dark_blackstone`, `japanese_light_cherry`, `japanese_red_lacquer`, `desert_sandstone`, `desert_prismarine` |
 | `wood` | frame, planks, doors | `oak`, `spruce`, `birch`, `dark_oak`, `acacia`, `jungle`, `cherry` |
 | `stone` | foundation, cellar, base course | `cobblestone`, `stone_bricks`, `deepslate`, `blackstone`, `sandstone`, `red_sandstone` |
 | `roof` | roof blocks | `medieval_roof`, `oak_wood_roof`, `red_wood_roof`, `brick_roof`, `acacia_wood_roof`, `cherry_wood_roof`, `blue_wood_roof`, `bamboo_roof`, `blackstone_roof`, `prismarine_roof` |
@@ -223,8 +223,10 @@ Styles per culture (rare ones are landmarks a settlement uses sparingly):
 | Culture | Style key | Base | Wood | Stone | Roof |
 |---|---|---|---|---|---|
 | medieval | `timber_spruce` | medieval_spruce | spruce | stone_bricks | medieval_roof |
-| | `whitewash_wattle` | medieval_spruce | oak, birch, spruce, dark_oak | cobblestone, stone_bricks | oak_wood_roof, red_wood_roof, brick_roof |
-| | `fieldstone` | medieval_spruce | oak, dark_oak | cobblestone | brick_roof, red_wood_roof |
+| | `whitewash_wattle` | medieval_plaster | oak, spruce, dark_oak | cobblestone, stone_bricks | oak_wood_roof, red_wood_roof, brick_roof |
+| | `daub_cottage` | medieval_daub | dark_oak, oak, spruce | cobblestone, stone_bricks | oak_wood_roof, red_wood_roof, medieval_roof |
+| | `fieldstone` | medieval_fieldstone | oak, dark_oak | deepslate | brick_roof, red_wood_roof |
+| | `old_brick` | medieval_brick_wall | dark_oak, oak, spruce | stone_bricks, cobblestone | medieval_roof, oak_wood_roof |
 | | `dark_tudor` | medieval_spruce | dark_oak | stone_bricks, cobblestone | red_wood_roof |
 | | `stone_hall` (rare) | medieval_spruce | dark_oak | deepslate | blackstone_roof |
 | | `acacia_trade` (rare) | medieval_spruce | acacia | stone_bricks | acacia_wood_roof |

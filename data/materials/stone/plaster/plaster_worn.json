@@ -1,0 +1,13 @@
+{
+    "id" : "plaster_worn",
+    "connections" : {
+        "more_worn" : "diorite"
+    },
+    "blocks" : {
+        "block" : {
+            "minecraft:calcite" : 2,
+            "minecraft:diorite" : 2,
+            "minecraft:white_terracotta" : 1
+        }
+    }
+}
