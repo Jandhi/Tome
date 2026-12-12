@@ -69,6 +69,6 @@ All resource chain data lives in `data/resource_chains/`.
 ### Phases 1–3 ✅
 Data files, loading, validation, resolution algorithm, and unit tests are complete.
 
-### Phase 4: Resource chains from parcels
-- [ ] Given a set of parcels, populate in the registry a list of possible resources. Each Parcel will only produce 1 type of raw resource in quantity of 2, add functionality to registry so that given an option set, it will select which raw resources are best during resource chain selection later.
+### Phase 4: Resource chains from parcels ✅
+- [x] Given a set of parcels, populate in the registry a list of possible resources. Each Parcel will only produce 1 type of raw resource in quantity of 2, add functionality to registry so that given an option set, it will select which raw resources are best during resource chain selection later.
 - [ ] Once registry.resolve() is called it needs to select which parcel produces which raw resources and each parcel is given that building it needs to build. Each parcel which produces a raw resource is given the building it requires to have to produce the raw resource.
