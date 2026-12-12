@@ -13,7 +13,7 @@
 //! the catalog and how one style rolls into a concrete [`Palette`].
 
 use crate::generator::data::LoadedData;
-use crate::generator::materials::{Palette, PaletteId};
+use crate::generator::materials::{MaterialRole, Palette, PaletteId};
 use crate::minecraft::{Biome, BiomeWoodtype};
 use crate::noise::RNG;
 
@@ -103,7 +103,7 @@ impl BuildingStyle {
             *pick = Some(id.clone());
         }
 
-        (palette, picks)
+        (trim_follows_wood(palette, data), picks)
     }
 
     /// Mark this style rare (landmark) — see [`BuildingStyle::rare`].
@@ -111,6 +111,33 @@ impl BuildingStyle {
         self.rare = true;
         self
     }
+}
+
+/// Roof trim in the house's own wood: when the roof palette trims in planks
+/// (`secondary_roof` a `*_planks` material) and the house's planks
+/// (`primary_wood`) are not what the roof surface is made of, the trim takes
+/// the house's planks, so eaves and verges match the frame instead of
+/// clashing with it (dark oak eaves over birch posts). A stone trim, or a wood
+/// the surface already uses (its stairs among the surface's, a blend's too),
+/// stays as the roof palette has it.
+pub fn trim_follows_wood(mut palette: Palette, data: &LoadedData) -> Palette {
+    let trim = palette.get_material(MaterialRole::SecondaryRoof).cloned();
+    let wood = palette.materials.get(&MaterialRole::PrimaryWood).cloned();
+    let surface = palette.get_material(MaterialRole::PrimaryRoof).cloned();
+    let in_surface = |wood: &crate::generator::materials::MaterialId| {
+        let stairs = data.materials.get(wood).and_then(|m| m.get_block(&crate::minecraft::BlockForm::Stairs, &mut RNG::new(0)).cloned());
+        let surface = surface.as_ref().and_then(|s| data.materials.get(s));
+        match (stairs, surface) {
+            (Some(stairs), Some(surface)) => surface.get_form(&stairs).is_some(),
+            _ => false,
+        }
+    };
+    if let (Some(trim), Some(wood)) = (trim, wood) {
+        if trim.as_str().ends_with("_planks") && Some(&wood) != surface.as_ref() && !in_surface(&wood) {
+            palette.materials.insert(MaterialRole::SecondaryRoof, wood);
+        }
+    }
+    palette
 }
 
 /// Which palette files one [`BuildingStyle::roll_palette_picks`] merged: the

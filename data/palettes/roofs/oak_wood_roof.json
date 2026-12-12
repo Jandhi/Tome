@@ -1,6 +1,6 @@
 {
   "id" : "oak_wood_roof",
 
-  "primary_roof" : "oak_planks",
+  "primary_roof" : "oak_roof",
   "secondary_roof" : "spruce_planks"
 }

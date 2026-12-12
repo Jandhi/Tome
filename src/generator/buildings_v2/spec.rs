@@ -29,6 +29,7 @@
 //! | `knee_wall`, `tall_top_floor` | not drawn: off |
 //! | `weathering` | not drawn: `heavy` |
 //! | `condition` | not drawn: `aged` (a town rolls it from the district's vibe, `districts::vibe`) |
+//! | `roof_gradient`, `roof_weathering` | not drawn: none and off (`roof::finish`) |
 //! | `dormers`, `roof_trim` | not drawn: on for medieval, off otherwise (`Culture::roof_detail`; gable roofs only, dormers need a stair or double pitch and a long enough eave) |
 //! | `timber` | `timber` (medieval; plain elsewhere) |
 //! | `cellar` | `cellar`: the size class's chance and a uniform theme |
@@ -156,6 +157,13 @@ pub struct HouseSpec {
     /// secondary roof material. Gable roofs only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roof_trim: Option<bool>,
+    /// `none` or `courses`: courses darkening towards the eaves along the roof
+    /// material's `darker` chain (`roof::finish`). Open: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roof_gradient: Option<super::roof::finish::RoofGradient>,
+    /// Moss and weathering on the roof surface. Open: off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roof_weathering: Option<bool>,
     /// `plain`, or `{ studded|braced|decorated: { spacing: N } }`.
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_yaml::with::singleton_map")]
     pub timber: Option<TimberPattern>,
@@ -342,6 +350,8 @@ impl HouseSpec {
             condition: Some(bctx.condition),
             dormers: Some(bctx.dormers),
             roof_trim: Some(bctx.roof_trim),
+            roof_gradient: Some(bctx.roof_gradient),
+            roof_weathering: Some(bctx.roof_weathering),
             timber: Some(house.timber_pattern),
             attic: Some(house.has_attic),
             cellar: Some(cellar),
@@ -639,6 +649,8 @@ pub fn resolve(spec: &HouseSpec, seed: HouseSeed, plot_bounds: Rect2D, data: &Lo
     bctx.condition = spec.condition.unwrap_or_default();
     if let Some(d) = spec.dormers { bctx.dormers = d; }
     if let Some(t) = spec.roof_trim { bctx.roof_trim = t; }
+    bctx.roof_gradient = spec.roof_gradient.unwrap_or_default();
+    bctx.roof_weathering = spec.roof_weathering.unwrap_or(false);
     bctx.timber_pattern = spec.timber;
     bctx.floors = spec
         .footprint
@@ -848,7 +860,7 @@ fn resolve_palette(
     for id in [&picks.wood, &picks.stone, &picks.roof, &picks.accent].into_iter().flatten() {
         palette = palette.merged_with(&fetch(id)?);
     }
-    Ok((palette, picks))
+    Ok((super::style::trim_follows_wood(palette, data), picks))
 }
 
 fn check_palette_id(field: &str, id: &PaletteId, data: &LoadedData) -> anyhow::Result<()> {

@@ -1,6 +1,6 @@
 {
   "id" : "red_wood_roof",
 
-  "primary_roof" : "mangrove_planks",
+  "primary_roof" : "mangrove_roof",
   "secondary_roof" : "spruce_planks"
 }

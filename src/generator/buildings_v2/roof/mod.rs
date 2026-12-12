@@ -12,6 +12,7 @@ mod test;
 pub mod blocks;
 pub mod dome;
 pub mod dormer;
+pub mod finish;
 pub mod gable;
 pub mod heightmap;
 pub mod hipped;

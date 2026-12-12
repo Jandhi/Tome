@@ -83,6 +83,8 @@ fits its street. A spec too big for every lot is reported as not built; see
 | `condition` | `new`, `aged`, `decrepit`, `ruin`, `burnt` | aged |
 | `dormers` | `true`, `false` | on for medieval, off otherwise |
 | `roof_trim` | `true`, `false` | on for medieval, off otherwise |
+| `roof_gradient` | `none`, `courses` | none |
+| `roof_weathering` | `true`, `false` | off |
 | `site` | `{ origin: [x, z], front_door }`, mostly written by the generator | where the house stood; `origin` places it in a settlement (see below) |
 
 ### culture
@@ -301,6 +303,17 @@ one (a settlement run prints a note when that happens).
   houses build without.
 - `roof_trim: true` draws a gable roof's outline (the overhang ring and the
   ridge, and a dormer's front edge) in the roof palette's `secondary_roof`.
+  A plank trim takes the house's own planks (`primary_wood`) unless the roof
+  surface is already made of them, so the eaves match the frame.
+- `roof_gradient: courses` darkens the courses towards the eaves, up to two
+  steps down the roof material's `darker` chain. The roof blends
+  (`data/materials/roof/`) step by re-weighting the same blocks (oak shingles
+  take more jungle towards the eaves), a few hundredths of OKLab per step. A
+  material without a `darker` link (the brick tiles) keeps one shade.
+- `roof_weathering: true` grows moss carpet on the lower courses and the
+  north- and east-facing slopes, and uses the roof material's `wetter` and
+  `more_worn` steps where it has them; scaled by `weathering` and `condition`
+  (nothing at `weathering: none`). See `roof::finish`.
 
 ### site
 

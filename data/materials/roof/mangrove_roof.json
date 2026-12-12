@@ -1,0 +1,16 @@
+{
+    "id": "mangrove_roof",
+    "connections": {},
+    "blocks": {
+        "block": {
+            "minecraft:mangrove_planks": 3,
+            "minecraft:stripped_mangrove_wood": 2
+        },
+        "stairs": "minecraft:mangrove_stairs",
+        "slab": "minecraft:mangrove_slab",
+        "fence": "minecraft:mangrove_fence",
+        "trapdoor": "minecraft:mangrove_trapdoor",
+        "button": "minecraft:mangrove_button",
+        "pressure_plate": "minecraft:mangrove_pressure_plate"
+    }
+}
