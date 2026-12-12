@@ -1,0 +1,7 @@
+{
+    "id" : "gray_concrete",
+    "connections" : {},
+    "blocks" : {
+        "block" : "minecraft:gray_concrete"
+    }
+}

@@ -1,6 +1,6 @@
 {
     "id" : "red_concrete",
-    "connections" : {},
+    "connections" : { "charred" : "gray_concrete" },
     "blocks" : {
         "block" : "minecraft:red_concrete"
     }

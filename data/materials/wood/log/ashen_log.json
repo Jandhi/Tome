@@ -1,0 +1,10 @@
+{
+    "id" : "ashen_log",
+    "connections" : {},
+    "blocks" : {
+        "block" : {
+            "minecraft:pale_oak_wood" : 0.65,
+            "minecraft:acacia_wood" : 0.35
+        }
+    }
+}

@@ -81,6 +81,13 @@ impl Material {
         Self::chain(base, materials, |m| m.more(MaterialFeature::Moisture))
     }
 
+    /// The charring ramp starting at `base`: `base` followed by its
+    /// `charred` chain, clean -> scorched -> charred (a burnt house). Same
+    /// rules as [`Material::ramp`].
+    pub fn charred_ramp(base: &MaterialId, materials: &HashMap<MaterialId, Material>) -> Vec<MaterialId> {
+        Self::chain(base, materials, |m| m.connections.as_ref().and_then(|c| c.charred.as_ref()))
+    }
+
     /// The bleaching ramp starting at `base`: `base` followed by its `drier`
     /// chain, fresh -> sun-bleached. Same rules as [`Material::ramp`].
     pub fn drier_ramp(base: &MaterialId, materials: &HashMap<MaterialId, Material>) -> Vec<MaterialId> {
@@ -157,6 +164,31 @@ pub fn connection_problems(materials: &HashMap<MaterialId, Material>) -> Vec<Str
                 }
                 seen.push(next);
                 current = next;
+            }
+        }
+    }
+    // `charred`: a one-way chain, so only unknown ids and loops.
+    for id in &ids {
+        let charred = |m: &Material| m.connections.as_ref().and_then(|c| c.charred.clone());
+        let Some(first) = charred(&materials[*id]) else { continue };
+        if !materials.contains_key(&first) {
+            problems.push(format!("{}: charred link points at unknown material '{}'", id.as_str(), first.as_str()));
+            continue;
+        }
+        let mut seen = vec![(*id).clone()];
+        let mut current = first;
+        loop {
+            if current == **id {
+                problems.push(format!("{}: charred chain loops back to itself", id.as_str()));
+                break;
+            }
+            if seen.contains(&current) {
+                break;
+            }
+            seen.push(current.clone());
+            match materials.get(&current).and_then(charred) {
+                Some(next) => current = next,
+                None => break,
             }
         }
     }
@@ -261,4 +293,6 @@ struct MaterialConnections {
     // Decoration
     more_decorated: Option<MaterialId>,
     less_decorated: Option<MaterialId>,
+    // Fire: one way only (a burnt house's charring), no reverse link.
+    charred: Option<MaterialId>,
 }

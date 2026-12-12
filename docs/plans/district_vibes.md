@@ -32,14 +32,15 @@ ruin.
 - **Each house** on a lot draws its size from its district's size weights, on
   the house's `size` stream. A poor district's lots also take cottages.
 - **Its condition** comes next, on the house's `condition.roll` stream:
-  - first a **stray** chance for every house in town (3% decrepit, 0.5%
-    ruin): the odd neglected house anywhere;
+  - first a **stray** chance for every house in town: 3% decrepit and 0.5%
+    burnt (gutted by fire), the odd neglected or burnt-out house anywhere.
+    Ruins come only from the vibes;
   - else the district's condition weights, with the decrepit and ruin odds
     swayed by up to ±60% by low-frequency noise over the town (`cluster`, a
     48-block wavelength), so neglect gathers along some streets.
 - **Pins and exceptions:**
   - A `--spec` house that pins `condition` keeps it.
-  - A manor is never a ruin (its family still holds it): a roll of ruin
+  - A manor is never a ruin or burnt (its family still holds it): such a roll
     makes it decrepit.
   - A lot with no urban district keeps the even House/Hall pool and gets the
     stray chance only.
@@ -55,6 +56,10 @@ refused before anything is generated.
   - no props, lantern or set piece;
   - the beds tall grass, ferns and bushes (dead bushes on sand), and a
     self-sown tree half the time.
+- **Burnt houses:** no household either. Their garden is the `scorched`
+  layout: fence, gate and path kept; no props, lantern, set piece, tree or
+  tufts; the ground burnt to coarse dirt and gravel, a dead bush here and
+  there.
 - **Decrepit houses:** the household is one wealth tier poorer than the
   house's size says (`Wealth::poorer`).
 - **Reports:** `metrics.json` records `district_vibes` and

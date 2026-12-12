@@ -1,7 +1,6 @@
 {
     "id" : "bricks",
-    "connections" : {
-    },
+    "connections" : { "charred" : "deepslate_bricks" },
     "blocks" : {
         "block" : "minecraft:bricks",
         "stairs" : "minecraft:brick_stairs",

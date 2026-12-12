@@ -1,6 +1,7 @@
 {
     "id" : "smooth_red_sandstone",
     "connections" : {
+        "charred" : "brown_terracotta",
         "lighter" : "smooth_sandstone"
     },
     "blocks" : {

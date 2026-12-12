@@ -11,7 +11,7 @@ Blocks in `fence` and `wall` are either a plain id (`"minecraft:bamboo_fence"`) 
 
 | Key | What it is |
 |---|---|
-| `layouts` | `[{layout, weight}]`: the layouts gardens are rolled from, in order (one entry: no roll). Layouts: `vegetable`, `flowers`, `orchard`, `work_yard`, `courtyard`, `zen`, `pond`, `moss`. A strip too shallow for beds is always a `work_yard`. A ruin's garden is always `overgrown` (not rolled from here; see docs/plans/district_vibes.md). |
+| `layouts` | `[{layout, weight}]`: the layouts gardens are rolled from, in order (one entry: no roll). Layouts: `vegetable`, `flowers`, `orchard`, `work_yard`, `courtyard`, `zen`, `pond`, `moss`. A strip too shallow for beds is always a `work_yard`. A ruin's garden is always `overgrown`, a burnt house's `scorched` (neither is rolled from here; see docs/plans/district_vibes.md). |
 | `walled` | When a garden is walled and closed (no gate, no garden path) instead of fenced: `{always: true}`, or `{big_house_area, big, other}` = percent chance behind houses whose frontage x depth is at least `big_house_area`, and behind the rest. |
 | `pieces` | `{layout: [name, ...]}`: what each layout sets, in order. A name is a feature (below) or a group: `azalea_shrubs` (clipped shrubs against the fence), `palms` (date palms at the back), `pots` (pots about the bed, from `pots`). Counts grow with the garden. A layout left out sets its usual pieces: zen and pond `[stone_lantern, azalea_shrubs]`, moss `[bamboo, stone_lantern, azalea_shrubs]`, courtyard `[palms, bench, pots]`, the rest none. |
 | `fence` | `{post, gate, corner_lantern_chance}`: an open garden's fence; the gate gets its `facing`; leave the lantern chance out for none. |

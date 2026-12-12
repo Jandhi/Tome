@@ -7,8 +7,9 @@
 # conditions: new / aged / decrepit / ruin weights. How it is kept now.
 # A fallen district is the two disagreeing: big houses gone to ruin.
 
-# Percent of every house, whatever its district: the odd neglected house.
-stray: { decrepit: 3, ruin: 0.5 }
+# Percent of every house, whatever its district: the odd neglected house, and
+# the odd one gutted by fire. (Ruins come only from the vibes below.)
+stray: { decrepit: 3, burnt: 0.5 }
 
 # Low-frequency noise over the town sways the decrepit and ruin odds by up
 # to this share either way, so neglect gathers along some streets.

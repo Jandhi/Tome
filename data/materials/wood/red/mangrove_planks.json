@@ -1,6 +1,7 @@
 {
     "id" : "mangrove_planks",
     "connections" : {
+        "charred" : "dark_oak_planks",
         "lighter" : "acacia_planks",
         "darker" : "crimson_planks"
     },

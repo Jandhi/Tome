@@ -1,6 +1,7 @@
 {
     "id" : "cobblestone",
     "connections" : {
+        "charred" : "cobbled_deepslate",
         "lighter" : "andesite",
         "darker" : "deepslate",
         "more_worn" : "tuff",

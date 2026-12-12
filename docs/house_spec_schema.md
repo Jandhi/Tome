@@ -80,7 +80,7 @@ fits its street. A spec too big for every lot is reported as not built; see
 | `knee_wall` | `true`, `false` | off |
 | `tall_top_floor` | `true`, `false` | off |
 | `weathering` | `none`, `light`, `heavy` | heavy |
-| `condition` | `new`, `aged`, `decrepit`, `ruin` | aged |
+| `condition` | `new`, `aged`, `decrepit`, `ruin`, `burnt` | aged |
 | `dormers` | `true`, `false` | on for medieval, off otherwise |
 | `roof_trim` | `true`, `false` | on for medieval, off otherwise |
 | `site` | `{ origin: [x, z], front_door }`, mostly written by the generator | where the house stood; `origin` places it in a settlement (see below) |
@@ -287,7 +287,10 @@ one (a settlement run prints a note when that happens).
   at their edges, broken panes, open shutters, a few knocked-out wall
   blocks, cobwebs, vines, grass at the wall foot) and stays lived in; `ruin`
   collapses (a noise cut from the top, notches, breaches, most furniture
-  gone, rubble, weathered after) and has no NPCs. Aged unless pinned in `--houses`;
+  gone, rubble, weathered after) and has no NPCs; `burnt` is gutted by fire
+  (worst where it started: planks, plaster and roof gone, a charred frame and
+  sooted, broken-down masonry left, ash and fallen beams, nothing grown back)
+  and has no NPCs. Aged unless pinned in `--houses`;
   a town rolls it from its district's vibe (docs/plans/district_vibes.md).
 - `dormers` (on for medieval unless pinned `false`) asks for gable dormers (a plastered face with a two-high
   window under a small pitched roof) on the eaves of `{ gable: stairs }` and

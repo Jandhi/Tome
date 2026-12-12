@@ -1,7 +1,6 @@
 {
     "id" : "warped_planks",
-    "connections" : {
-    },
+    "connections" : { "charred" : "dark_oak_planks" },
     "blocks" : {
         "block"              : "minecraft:warped_planks",
         "shelf"              : "minecraft:warped_shelf",

@@ -1,6 +1,7 @@
 {
     "id" : "cut_sandstone",
     "connections" : {
+        "charred" : "dripstone_block",
         "darker" : "cut_red_sandstone",
         "more_worn" : "sandstone",
         "drier" : "smooth_sandstone"

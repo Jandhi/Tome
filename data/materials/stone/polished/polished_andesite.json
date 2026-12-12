@@ -1,6 +1,7 @@
 {
     "id": "polished_andesite",
     "connections": {
+        "charred" : "tuff",
         "darker": "polished_deepslate"
     },
     "blocks": {

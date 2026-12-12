@@ -1,6 +1,6 @@
 {
     "id" : "acacia_log",
-    "connections" : {},
+    "connections" : { "charred" : "scorched_log" },
     "blocks" : {
         "block" : "minecraft:acacia_log",
         "shelf" : "minecraft:acacia_shelf"

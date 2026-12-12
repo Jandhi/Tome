@@ -12,6 +12,7 @@ A house is built in one of four conditions:
 | `aged` | the level (heavy by default): today's houses | none | yes |
 | `decrepit` | × 1.35 | small, cosmetic (below) | yes |
 | `ruin` | × 1.5, wetter where open to the sky | collapse (below) | no: no NPCs, most furniture gone |
+| `burnt` | none: charred and sooted instead | fire (below) | no: no NPCs, only stone and iron furniture left |
 
 `condition` is a house spec field (`new | aged | decrepit | ruin`) and a
 `--condition` flag for `--houses`. Open means `aged` for `--houses`, which
@@ -107,10 +108,58 @@ A ruin's town plot is gardened `overgrown` (docs/plans/district_vibes.md):
 fences and paths kept, beds, features and props replaced by grass, ferns and
 bushes.
 
+## Burnt: gutted by fire
+
+`condition/burnt.rs`. Where a ruin crumbles evenly, a fire starts somewhere and
+spreads, so one end of a house may be gutted while the other is only
+smoke-stained. One severity per house (`0.45..=1`) sets how far it got.
+
+1. **Heat.** The fire starts at a random indoor spot. Heat is severity × (1
+   there, falling to 0.45 at the farthest corner, plus up to 0.3 up the house,
+   since fire climbs), plus noise. Every later step reads it.
+2. **Fire.** A block burns when its material group's `burn` rate
+   (`data/conditions.yaml`: wood and flowers 1, plaster and wool 0.9, ground
+   0.2, stone and fired clay 0) times its heat passes 0.45. The timber frame
+   has its own lower rate (`burn_frame`), so a charred skeleton outlasts the
+   walls between it, and the lowest rows of a wall burn least. The roof falls
+   with its timbers whatever its tiles, and leftover scraps of it go too.
+   Masonry never burns, but where it was hottest the tops of the walls come
+   down, like a ruin's. The ground floor's slab and everything below stay.
+3. **Contents.** Furniture near the fire burns except stone and iron pieces
+   (furnaces, cauldrons, anvils, grindstones, stonecutters), and glass breaks;
+   lights, beds, banners and wooden doors go everywhere.
+4. **Rubble and support.** A share of the fallen masonry and tiles lands as
+   charred pieces on the surface below, never perched on a standing wall;
+   timber goes to ash. The ruin's support check then removes anything left
+   hanging.
+5. **Char and soot**, along a one-way `charred` material link (validated at
+   load like the others), further along the hotter it was:
+   - logs → scorched (stripped dark oak, mangrove) → charred (dark oak) →
+     ashen (pale oak, acacia), as `_wood` blocks so no pale cut end shows;
+   - planks → dark oak planks;
+   - white wool and concrete → light grey → grey;
+   - sandstone → dripstone → dark terracotta with charcoal;
+   - stone bricks, bricks → deepslate bricks → polished blackstone bricks;
+   - cobblestone, stone, tuff → cobbled deepslate → blackstone;
+   - dark prismarine → deepslate tiles.
+
+   On timber, charcoal (coal blocks) shows only where the frame burnt through.
+   Soot on masonry and plaster is heavier over every opening, and lone cells
+   are smoothed away so it forms patches.
+6. **Debris** on the indoor floors now open to the sky: fallen beams,
+   drifts of grey and light grey ash (carpet), and 1-2 campfires, one still
+   smoking after a hot fire. There is no weathering, moss, grass, vines or
+   cobwebs: the fire is recent.
+
+The check is the ruin's (`check_ruin`): nothing floating, no rubble outside
+the plot.
+
 ## Verification
 
 - `--houses --condition <c>` per culture, the four conditions side by side.
 - `pipeline_invariants_property_test_conditions`: decrepit houses pass the
   building invariants, their damage avoids stairs, beds and doors; ruins
-  pass `check_ruin`, over many seeds and every culture.
+  pass `check_ruin`, over many seeds and every culture. Burnt houses pass
+  `check_ruin` too, have no NPCs or growth, and char something. No cobweb,
+  decrepit or ruined, hangs without a block above it and one beside it.
 - Determinism: generator code uses `crate::util::{HashMap, HashSet}`.

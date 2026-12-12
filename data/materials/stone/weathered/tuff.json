@@ -1,6 +1,6 @@
 {
     "id": "tuff",
-    "connections": {},
+    "connections" : { "charred" : "cobbled_deepslate" },
     "blocks": {
         "block": "minecraft:tuff",
         "stairs": "minecraft:tuff_stairs",

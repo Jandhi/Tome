@@ -1,6 +1,6 @@
 {
     "id" : "jungle_log",
-    "connections" : {},
+    "connections" : { "charred" : "scorched_log" },
     "blocks" : {
         "block" : "minecraft:jungle_log",
         "shelf" : "minecraft:jungle_shelf"
