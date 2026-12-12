@@ -581,8 +581,11 @@ struct Ramps {
 }
 
 /// Which material a placed block belongs to and in what form, for the ones
-/// that weather: the first material (by id) holding the block that has a
-/// ramp of more than one step either way. Cached per block id.
+/// that weather: the first material holding the block that has a ramp of
+/// more than one step either way, looking in the house's own palette first
+/// (by id), then in every material (by id). Without the palette first, a
+/// block two materials share wears along whichever sorts first: a brick
+/// roof's granite took the brick wall's ramp to terracotta. Cached per block id.
 struct RampIndex<'a> {
     materials: &'a HashMap<MaterialId, Material>,
     ids: Vec<&'a MaterialId>,
@@ -590,10 +593,14 @@ struct RampIndex<'a> {
 }
 
 impl<'a> RampIndex<'a> {
-    fn new(materials: &'a HashMap<MaterialId, Material>) -> Self {
+    fn new(materials: &'a HashMap<MaterialId, Material>, preferred: &[MaterialId]) -> Self {
+        let mut own: Vec<&MaterialId> = preferred.iter().filter_map(|m| materials.get_key_value(m).map(|(k, _)| k)).collect();
+        own.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        own.dedup();
         let mut ids: Vec<&MaterialId> = materials.keys().collect();
         ids.sort_by(|a, b| a.as_str().cmp(b.as_str()));
-        RampIndex { materials, ids, cache: HashMap::default() }
+        own.extend(ids);
+        RampIndex { materials, ids: own, cache: HashMap::default() }
     }
 
     fn lookup(&mut self, id: &BlockID) -> Option<Ramps> {
@@ -638,7 +645,8 @@ pub async fn weather_house(
     boosts.rain = rained.clone();
     let editor: &Editor = &*ctx.editor;
     let field = WeatherField { age: house_age(level, seed) * scale, ..WeatherField::new(level, seed, ground_y, base_wet) };
-    weather(editor, &ctx.data.materials, &mut *ctx.rng, field, &boosts, shell).await
+    let own: Vec<MaterialId> = ctx.palette.materials.values().cloned().collect();
+    weather(editor, &ctx.data.materials, &own, &mut *ctx.rng, field, &boosts, shell).await
 }
 
 /// Weather any placed `cells` (build-area local) that aren't a house, such as
@@ -675,7 +683,7 @@ pub async fn weather_cells(
         column_ground: Some(column_ground),
         ..WeatherField::new(level, seed, ground_y, base_wet)
     };
-    weather(editor, materials, rng, field, &Boosts { exposure, ..Default::default() }, cells).await
+    weather(editor, materials, &[], rng, field, &Boosts { exposure, ..Default::default() }, cells).await
 }
 
 /// The shared pass: score `shell`, level and smooth, then swap each block
@@ -683,6 +691,7 @@ pub async fn weather_cells(
 async fn weather(
     editor: &Editor,
     materials: &HashMap<MaterialId, Material>,
+    own: &[MaterialId],
     rng: &mut RNG,
     field: WeatherField,
     boosts: &Boosts,
@@ -706,7 +715,7 @@ async fn weather(
         out.stats.isolated += s.isolated;
     }
 
-    let mut index = RampIndex::new(materials);
+    let mut index = RampIndex::new(materials, own);
     // `scores` and `wear.cells` are both sorted by position, one per cell.
     for (score, &p) in scores.iter_mut().zip(&wear.cells) {
         debug_assert_eq!(score.pos, p);

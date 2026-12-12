@@ -1,6 +1,8 @@
 {
     "id": "brick_tile_roof",
-    "connections": {},
+    "connections": {
+        "more_worn": "brick_tile_roof_worn"
+    },
     "blocks": {
         "block": {
             "minecraft:bricks": 4,
