@@ -200,18 +200,30 @@ impl Culture {
     /// deliberate landmarks.
     pub fn style_catalog(&self) -> Vec<BuildingStyle> {
         match self {
-            // White-walled timber town. The everyday "wattle" style carries the
+            // Timber-frame town; walls are wool, plaster, daub, fieldstone or brick
+            // blends by style. The everyday "wattle" style carries the
             // variance; the stone hall is the rare imposing accent.
             Culture::Medieval => vec![
                 // Tidy matched set — spruce frame, brick walls, plank roof.
                 style("Timber Spruce", "medieval_spruce", &["spruce"], &["stone_bricks"], &["medieval_roof"]),
-                // The bustling organic core: every axis jitters.
-                style("Whitewash Wattle", "medieval_spruce",
-                    &["oak", "birch", "spruce", "dark_oak"],
+                // The bustling organic core: every axis jitters. Plaster walls
+                // (a blend of wool, calcite and quartz) in a darker frame: a
+                // birch frame vanished into the white.
+                style("Whitewash Wattle", "medieval_plaster",
+                    &["oak", "spruce", "dark_oak"],
                     &["cobblestone", "stone_bricks"],
                     &["oak_wood_roof", "red_wood_roof", "brick_roof"]),
-                // Rougher cottages — cobble base, warm roofs.
-                style("Fieldstone", "medieval_spruce", &["oak", "dark_oak"], &["cobblestone"], &["brick_roof", "red_wood_roof"]),
+                // Rougher cottages — fieldstone walls (cobble, andesite, stone,
+                // tuff) over a darker deepslate base, warm roofs.
+                style("Fieldstone", "medieval_fieldstone", &["oak", "dark_oak"], &["deepslate"], &["brick_roof", "red_wood_roof"]),
+                // Brick-nogged timber frame: bricks with granite and terracotta.
+                style("Old Brick", "medieval_brick_wall", &["dark_oak", "oak", "spruce"], &["stone_bricks", "cobblestone"],
+                    &["medieval_roof", "oak_wood_roof"]),
+                // Brown daub panels (a blend of terracotta, packed mud, granite
+                // and mud brick, weathering to bare mud brick) in a dark or
+                // warm frame.
+                style("Daub Cottage", "medieval_daub", &["dark_oak", "oak", "spruce"], &["cobblestone", "stone_bricks"],
+                    &["oak_wood_roof", "red_wood_roof", "medieval_roof"]),
                 // Dark timber-frame, the tudor look.
                 style("Dark Tudor", "medieval_spruce", &["dark_oak"], &["stone_bricks", "cobblestone"], &["red_wood_roof"]),
                 // Rare accent: all stone, deepslate + blackstone roof — a landmark.

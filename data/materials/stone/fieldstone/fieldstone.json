@@ -1,0 +1,14 @@
+{
+    "id" : "fieldstone",
+    "connections" : {
+        "more_worn" : "fieldstone_worn"
+    },
+    "blocks" : {
+        "block" : {
+            "minecraft:cobblestone" : 4,
+            "minecraft:andesite" : 3,
+            "minecraft:stone" : 2,
+            "minecraft:tuff" : 1
+        }
+    }
+}

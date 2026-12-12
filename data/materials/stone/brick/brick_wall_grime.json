@@ -1,0 +1,10 @@
+{
+    "id" : "brick_wall_grime",
+    "connections" : {},
+    "blocks" : {
+        "block" : {
+            "minecraft:red_terracotta" : 2,
+            "minecraft:bricks" : 1
+        }
+    }
+}
