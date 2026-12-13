@@ -1,0 +1,14 @@
+{
+    "id": "dark_oak_roof_light",
+    "connections": {
+        "darker": "dark_oak_roof"
+    },
+    "blocks": {
+        "block": {
+            "minecraft:spruce_planks": 1,
+            "minecraft:stripped_spruce_wood": 1
+        },
+        "stairs": "minecraft:spruce_stairs",
+        "slab": "minecraft:spruce_slab"
+    }
+}

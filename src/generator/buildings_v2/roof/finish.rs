@@ -1,13 +1,16 @@
 //! Roof finishes, both optional and off by default (a plain roof is unchanged):
 //!
-//! - **Course shading** ([`RoofGradient::Courses`]): the courses darken
-//!   towards the eaves, a step at a time down the roof material's `darker`
-//!   chain (up to [`COURSE_STEPS`] steps), with ragged edges between them.
-//!   Meant for roof blends whose darker steps are the same blocks re-weighted
-//!   (`data/materials/roof/`: oak shingles take more jungle towards the eaves),
-//!   so the shift is a few hundredths of OKLab and reads as one roof, the way
-//!   the roofs of GDMC submission 10 do. A material with no `darker` link keeps
-//!   its one shade.
+//! - **Course shading** ([`RoofGradient`]): the roof is lighter at the ridge
+//!   and darker at the eaves, along the roof material's shade chain: one
+//!   `lighter` step ([`LIGHTER_STEPS`]) and up to [`COURSE_STEPS`] `darker`
+//!   steps. `courses` splits the height evenly between the shades with ragged
+//!   edges; `bands` gives the material itself most of the roof, a ridge cap of
+//!   the lighter shade and the darker ones at the eaves, with edges broken up
+//!   by clumpy noise so the shades blend in patches rather than stripes. The
+//!   shades in `data/materials/roof/` are each one tree's planks and stripped
+//!   wood (oak roofs: a birch ridge and jungle eaves; spruce: oak and dark
+//!   oak), the way the roofs of GDMC submission 10 shade. A material with no
+//!   `lighter` or `darker` link keeps its one shade.
 //! - **Weathering** ([`weather_roof`]): moss carpet on the lower courses and on
 //!   slopes facing north and east, where a roof stays damp; on the wettest
 //!   cells the block itself takes the material's `wetter` step, on the most
@@ -34,12 +37,51 @@ pub enum RoofGradient {
     /// One shade (the material's own, blended as it is).
     #[default]
     None,
-    /// Darker courses towards the eaves, along the material's `darker` chain.
+    /// Lighter courses at the ridge and darker ones towards the eaves, along
+    /// the material's `lighter` and `darker` chains, with ragged edges.
     Courses,
+    /// The material over most of the roof, a lighter ridge cap and darker
+    /// eaves, the edges broken up in noisy patches.
+    Bands,
 }
 
 /// How many `darker` steps the eaves courses walk at most.
 pub const COURSE_STEPS: usize = 2;
+/// How many `lighter` steps the ridge courses walk at most.
+pub const LIGHTER_STEPS: usize = 1;
+/// Bands: the top share of the roof height takes the lighter shade (a ridge
+/// cap), the bottom share the darker ones (split evenly, darkest lowest); the
+/// material itself covers the rest.
+const BAND_LIGHT: f32 = 0.15;
+const BAND_DARK: f32 = 0.3;
+
+/// How far noise moves a band edge, as a share of the roof height. Half the
+/// roof keeps the shades patchy without losing light ridge / dark eaves.
+const BAND_NOISE: f32 = 0.5;
+/// Band noise: Perlin clumps a few blocks across, with some per-block speckle.
+const BAND_CLUMP_FREQ: f64 = 1.0 / 3.5;
+
+/// Band edge noise at `p`, in roof-height fractions.
+fn band_noise(perlin: &Perlin, seed: u32, p: Point3D) -> f32 {
+    let white = (hash01(seed, p.x, p.y, p.z) - 0.5) * 2.0;
+    let f = BAND_CLUMP_FREQ;
+    let clump = perlin.get([p.x as f64 * f, p.y as f64 * f * 0.7, p.z as f64 * f]) as f32 * 1.6;
+    BAND_NOISE * (0.6 * clump + 0.4 * white)
+}
+
+/// Which shade of `chain` (lightest first, the material at `base`) a course
+/// at height fraction `t` (0 eaves, 1 ridge) takes in [`RoofGradient::Bands`].
+fn band_index(t: f32, base: usize, steps: usize) -> usize {
+    let darks = steps - base - 1;
+    if base > 0 && t >= 1.0 - BAND_LIGHT {
+        base - 1
+    } else if darks > 0 && t < BAND_DARK {
+        let j = ((t.max(0.0) / (BAND_DARK / darks as f32)) as usize).min(darks - 1);
+        base + darks - j
+    } else {
+        base
+    }
+}
 /// Ragged edge between course shades: share of the roof height.
 const COURSE_JITTER: f32 = 0.1;
 
@@ -73,16 +115,30 @@ fn surface(ctx: &BuildCtx<'_>, roof_cells: &[Point3D]) -> (Option<MaterialId>, V
     (Some(id), cells)
 }
 
-/// The material and up to [`COURSE_STEPS`] steps down its `darker` chain,
-/// lightest first.
-fn darker_chain(id: &MaterialId, materials: &HashMap<MaterialId, Material>) -> Vec<MaterialId> {
-    let mut chain = vec![id.clone()];
-    while chain.len() <= COURSE_STEPS {
-        match materials.get(chain.last().unwrap()).and_then(|m| m.less(MaterialFeature::Shade)) {
-            Some(n) if materials.contains_key(n) && !chain.contains(n) => chain.push(n.clone()),
-            _ => break,
+/// The course shades, lightest (ridge) first: up to [`LIGHTER_STEPS`] steps up
+/// the material's `lighter` chain, the material itself, then up to
+/// [`COURSE_STEPS`] steps down its `darker` chain.
+fn shade_chain(id: &MaterialId, materials: &HashMap<MaterialId, Material>) -> Vec<MaterialId> {
+    let walk = |dir: fn(&Material) -> Option<&MaterialId>, max: usize, seen: &mut Vec<MaterialId>| {
+        let mut out: Vec<MaterialId> = Vec::new();
+        let mut at = id.clone();
+        while out.len() < max {
+            match materials.get(&at).and_then(dir) {
+                Some(n) if materials.contains_key(n) && !seen.contains(n) => {
+                    seen.push(n.clone());
+                    out.push(n.clone());
+                    at = n.clone();
+                }
+                _ => break,
+            }
         }
-    }
+        out
+    };
+    let mut seen = vec![id.clone()];
+    let mut chain = walk(|m| m.more(MaterialFeature::Shade), LIGHTER_STEPS, &mut seen);
+    chain.reverse();
+    chain.push(id.clone());
+    chain.extend(walk(|m| m.less(MaterialFeature::Shade), COURSE_STEPS, &mut seen));
     chain
 }
 
@@ -119,11 +175,12 @@ pub async fn shade_roof(ctx: &mut BuildCtx<'_>, seed: HouseSeed, roof_cells: &[P
         return 0;
     }
     let (Some(id), cells) = surface(ctx, roof_cells) else { return 0 };
-    let chain = darker_chain(&id, &ctx.data.materials);
+    let chain = shade_chain(&id, &ctx.data.materials);
     if chain.len() < 2 || cells.is_empty() {
         return 0;
     }
     let jitter_seed = seed.stream("roof.gradient").next_i64() as u32;
+    let perlin = Perlin::new(jitter_seed);
     let lo = cells.iter().map(|(p, _)| p.y).min().unwrap_or(0);
     let hi = cells.iter().map(|(p, _)| p.y).max().unwrap_or(0);
     let span = (hi - lo).max(1) as f32;
@@ -131,10 +188,19 @@ pub async fn shade_roof(ctx: &mut BuildCtx<'_>, seed: HouseSeed, roof_cells: &[P
     for (p, form) in cells {
         // 0 at the eaves, 1 at the ridge; the lowest share of the roof takes
         // the darkest step.
-        let t = (p.y - lo) as f32 / span + (hash01(jitter_seed, p.x, p.y, p.z) - 0.5) * 2.0 * COURSE_JITTER;
+        let jitter = if gradient == RoofGradient::Bands {
+            band_noise(&perlin, jitter_seed, p)
+        } else {
+            (hash01(jitter_seed, p.x, p.y, p.z) - 0.5) * 2.0 * COURSE_JITTER
+        };
+        let t = (p.y - lo) as f32 / span + jitter;
         let steps = chain.len();
-        let idx = steps - 1 - ((t.clamp(0.0, 0.999) * steps as f32) as usize).min(steps - 1);
-        if idx != 0 && repaint(ctx, p, form, &chain[idx]).await {
+        let idx = if gradient == RoofGradient::Bands {
+            band_index(t, chain.iter().position(|m| m == &id).unwrap_or(0), steps)
+        } else {
+            steps - 1 - ((t.clamp(0.0, 0.999) * steps as f32) as usize).min(steps - 1)
+        };
+        if chain[idx] != id && repaint(ctx, p, form, &chain[idx]).await {
             changed += 1;
         }
     }

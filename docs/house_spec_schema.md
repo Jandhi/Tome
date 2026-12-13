@@ -83,7 +83,7 @@ fits its street. A spec too big for every lot is reported as not built; see
 | `condition` | `new`, `aged`, `decrepit`, `ruin`, `burnt` | aged |
 | `dormers` | `true`, `false` | on for medieval, off otherwise |
 | `roof_trim` | `true`, `false` | on for medieval, off otherwise |
-| `roof_gradient` | `none`, `courses` | none |
+| `roof_gradient` | `none`, `courses`, `bands` | none |
 | `roof_weathering` | `true`, `false` | off |
 | `site` | `{ origin: [x, z], front_door }`, mostly written by the generator | where the house stood; `origin` places it in a settlement (see below) |
 
@@ -305,11 +305,15 @@ one (a settlement run prints a note when that happens).
   ridge, and a dormer's front edge) in the roof palette's `secondary_roof`.
   A plank trim takes the house's own planks (`primary_wood`) unless the roof
   surface is already made of them, so the eaves match the frame.
-- `roof_gradient: courses` darkens the courses towards the eaves, up to two
-  steps down the roof material's `darker` chain. The roof blends
-  (`data/materials/roof/`) step by re-weighting the same blocks (oak shingles
-  take more jungle towards the eaves), a few hundredths of OKLab per step. A
-  material without a `darker` link (the brick tiles) keeps one shade.
+- `roof_gradient` shades the roof lighter at the ridge and darker at the
+  eaves, along the roof material's shade chain (one `lighter` step, up to two
+  `darker` ones). `courses` splits the height evenly between the shades with
+  ragged edges; `bands` keeps the material over most of the roof with a
+  lighter ridge cap and darker eaves, the edges broken into noisy patches.
+  Each shade in `data/materials/roof/` is one tree's planks and stripped wood:
+  oak shingles get a birch ridge and jungle eaves, spruce oak and dark oak,
+  acacia jungle and mangrove, red (mangrove) eaves half red nether brick,
+  copper verdigris to bare copper. A material without links keeps one shade.
 - `roof_weathering: true` grows moss carpet on the lower courses and the
   north- and east-facing slopes, and uses the roof material's `wetter` and
   `more_worn` steps where it has them; scaled by `weathering` and `condition`
