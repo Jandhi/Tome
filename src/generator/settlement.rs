@@ -1796,8 +1796,7 @@ pub async fn generate_settlement_with(
                         // ineligible, so an un-jettiable building just stays flush.
                         // Engawa wins in the pipeline, but the cultures don't overlap
                         // (jetty is medieval-only, engawa Japanese-only).
-                        let (jn, jd) = culture.jetty_chance();
-                        bctx.jetty = jd > 0 && house_seed.stream("jetty").rand_i32_range(0, jd as i32) < jn as i32;
+                        bctx.jetty = culture.roll_jetty(house_seed);
                         // A spec house: the slot's footprint and, where the spec
                         // leaves them open, its palette and colour go into the
                         // spec, and the resolved spec decides the rest. Draws only
@@ -1867,6 +1866,9 @@ pub async fn generate_settlement_with(
                             }
                             bctx.condition = c;
                         }
+                        // A jetty overhangs the street, never the plot edge
+                        // shared with the next house or the garden behind.
+                        bctx.jetty_over = Some(crate::generator::city_houses::street_overhang_cells(editor.world(), &footprint));
                         let owner = next_owner;
                         next_owner += 1;
                         editor.set_owner(options.closeups.then_some(owner));

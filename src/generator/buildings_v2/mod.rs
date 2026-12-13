@@ -177,13 +177,22 @@ impl Culture {
     /// Probability (num, denom) that a multi-floor building of this culture
     /// jetties its upper floor over the ground. Eligibility (shape, plot
     /// bounds, floor count) is enforced at frame generation; this is just the
-    /// cultural taste filter. Medieval timber-frame jetties are the iconic case.
+    /// cultural taste filter. Medieval timber-frame jetties are the iconic
+    /// case: every medieval house that can take one gets one.
     pub fn jetty_chance(&self) -> (u32, u32) {
         match self {
-            Culture::Medieval => (2, 3),
+            Culture::Medieval => (1, 1),
             Culture::Desert => (0, 1),
             Culture::Japanese => (0, 1),
         }
+    }
+
+    /// Roll whether a house jetties its upper floors, on the house seed's own
+    /// `jetty` stream (`jetty_chance`). Frame generation still skips it when
+    /// the shape, floor count or plot won't take it.
+    pub fn roll_jetty(&self, seed: HouseSeed) -> bool {
+        let (jn, jd) = self.jetty_chance();
+        jd > 0 && seed.stream("jetty").rand_i32_range(0, jd as i32) < jn as i32
     }
 
     /// Percent chance that each rect (core or wing) is forced square during
@@ -215,6 +224,11 @@ pub struct BuildingContext {
     /// shape/floor/plot eligibility gates and silently no-ops when ineligible,
     /// so it's safe to set this true unconditionally for testing.
     pub jetty: bool,
+    /// Where the jetty may overhang, cell by cell, in place of the plot
+    /// bounds: a town house passes the street cells around it, so it jetties
+    /// out over its road but never over the house next door. `None` keeps the
+    /// plot-bounds rule.
+    pub jetty_over: Option<crate::util::HashSet<crate::geometry::Point2D>>,
     /// Build as an engawa: inset the walled footprint by one on every open-air
     /// side, raise it onto a wooden platform, deck the perimeter ring, and skirt
     /// it with a pent roof. `plan_engawa` gates on the inset rects staying large
@@ -281,6 +295,7 @@ impl BuildingContext {
             window_fill: culture.window_fill(),
             timber_pattern: None,
             jetty: false,
+            jetty_over: None,
             engawa: false,
             knee_wall: false,
             tall_top_floor: false,

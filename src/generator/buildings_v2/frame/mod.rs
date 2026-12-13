@@ -12,5 +12,5 @@ mod jetty;
 mod model;
 
 pub use generate::{generate_frame, generate_frame_pinned};
-pub use jetty::apply_jetty;
+pub use jetty::{apply_jetty, apply_jetty_where};
 pub use model::{CELLAR_FLOOR, Frame};

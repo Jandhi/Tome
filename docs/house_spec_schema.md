@@ -74,7 +74,7 @@ fits its street. A spec too big for every lot is reported as not built; see
 | `rooms` | one list of room types per footprint rect | the size class's room rules |
 | `cellar` | `false`, `true`, `{ theme: storage \| wine \| larder \| workshop }` | the size class's chance, then a theme |
 | `timber` | `plain`, `{ studded \| braced \| decorated: { spacing: N } }` | by size (medieval); `plain` elsewhere |
-| `jetty` | `true`, `false` | medieval: 2 in 3; others: no |
+| `jetty` | `true`, `false` | medieval: yes (where the shape and plot take one); others: no |
 | `engawa` | `true`, `false` (Japanese only) | Japanese manor: always; hall: 1 in 3; else no |
 | `attic` | `true`, `false` | follows `roof` (see below) |
 | `knee_wall` | `true`, `false` | off |
@@ -269,6 +269,10 @@ one (a settlement run prints a note when that happens).
 - `jetty: true` asks for the upper floors to overhang the ground floor
   (medieval timber framing). It is a request: a shape, floor count or plot
   that can't take one builds flush, and the resolved spec still says `true`.
+  Each upper rect grows every side that faces open air and stays inside the
+  plot; a side at the plot edge (or against another rect) stays flush. In a
+  town a side grows only over the street in front of it (road cells), never
+  over the house next door or the garden behind.
 - `engawa: true` asks for a raised veranda around a Japanese house (an error on
   other cultures). Also a request: a core too small once inset builds plain.
 - `knee_wall`, `tall_top_floor`: alternative upper-storey proportions, off
