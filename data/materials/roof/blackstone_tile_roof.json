@@ -1,7 +1,8 @@
 {
     "id": "blackstone_tile_roof",
     "connections": {
-        "darker": "blackstone_tile_roof_dark"
+        "darker": "blackstone_tile_roof_dark",
+        "lighter": "blackstone_tile_roof_light"
     },
     "blocks": {
         "block": {

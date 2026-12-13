@@ -143,7 +143,7 @@ async fn options() -> Json<Value> {
         "sizes": ["cottage", "house", "hall", "manor"],
         "weathering": ["none", "light", "heavy"],
         "conditions": ["new", "aged", "decrepit", "ruin"],
-        "roof_gradients": ["none", "courses"],
+        "roof_gradients": ["none", "courses", "bands"],
     }))
 }
 

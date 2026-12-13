@@ -1,6 +1,9 @@
 {
     "id": "spruce_roof",
-    "connections": {},
+    "connections": {
+        "lighter": "spruce_roof_light",
+        "darker": "spruce_roof_dark"
+    },
     "blocks": {
         "block": {
             "minecraft:spruce_planks": 3,

@@ -1,7 +1,8 @@
 {
     "id": "oak_roof",
     "connections": {
-        "darker": "oak_roof_dark"
+        "darker": "oak_roof_dark",
+        "lighter": "oak_roof_light"
     },
     "blocks": {
         "block": {

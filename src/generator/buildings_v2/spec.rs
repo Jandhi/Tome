@@ -158,8 +158,8 @@ pub struct HouseSpec {
     /// secondary roof material. Gable roofs only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roof_trim: Option<bool>,
-    /// `none` or `courses`: courses darkening towards the eaves along the roof
-    /// material's `darker` chain (`roof::finish`). Open: none.
+    /// `none`, `courses` or `bands`: a lighter ridge and darker eaves along
+    /// the roof material's shade chain (`roof::finish`). Open: none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roof_gradient: Option<super::roof::finish::RoofGradient>,
     /// Moss and weathering on the roof surface. Open: off.

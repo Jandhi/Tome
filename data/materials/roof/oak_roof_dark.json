@@ -1,26 +1,12 @@
 {
     "id": "oak_roof_dark",
-    "connections": {
-        "darker": "oak_roof_darker"
-    },
+    "connections": {},
     "blocks": {
         "block": {
-            "minecraft:oak_planks": 1,
-            "minecraft:stripped_oak_wood": 1,
             "minecraft:jungle_planks": 1,
             "minecraft:stripped_jungle_wood": 1
         },
-        "stairs": {
-            "minecraft:oak_stairs": 1,
-            "minecraft:jungle_stairs": 1
-        },
-        "slab": {
-            "minecraft:oak_slab": 1,
-            "minecraft:jungle_slab": 1
-        },
-        "fence": "minecraft:oak_fence",
-        "trapdoor": "minecraft:oak_trapdoor",
-        "button": "minecraft:oak_button",
-        "pressure_plate": "minecraft:oak_pressure_plate"
+        "stairs": "minecraft:jungle_stairs",
+        "slab": "minecraft:jungle_slab"
     }
 }
