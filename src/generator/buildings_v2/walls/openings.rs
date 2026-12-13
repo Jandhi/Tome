@@ -34,9 +34,13 @@ const CURTAIN_COLORS: [&str; 6] = [
 pub enum WindowFill {
     Glass,
     Trapdoor,
-    /// A fence column standing in the opening — reads as a wooden lattice / shoji
-    /// muntin. Uses the palette's primary wood. Japanese windows use this.
+    /// A fence column standing in the opening — reads as a wooden lattice.
+    /// Uses the palette's primary wood. Japanese windows used this before
+    /// `Paper`.
     Fence,
+    /// Shoji: a pale wooden trapdoor standing in the opening, set back to the
+    /// inner face so the paper panel sits behind the wall's posts.
+    Paper,
     Open,
 }
 
@@ -528,6 +532,11 @@ pub async fn place_openings(
                                         editor, pos, BlockForm::Fence,
                                         None, None,
                                     ).await;
+                                }
+                                WindowFill::Paper => {
+                                    // Birch whatever the palette: its pale panes read as paper.
+                                    let b = format!("minecraft:birch_trapdoor[facing={},open=true,half=bottom]", (-seg.facing).to_string());
+                                    editor.place_block_forced(&string_to_block(&b).expect("shoji trapdoor"), pos).await;
                                 }
                                 WindowFill::Open => {
                                     editor.place_block_forced(

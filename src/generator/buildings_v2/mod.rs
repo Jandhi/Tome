@@ -148,21 +148,18 @@ impl Culture {
         matches!(self, Culture::Medieval)
     }
 
-    /// Window fill style for this culture.
     /// What a house of this culture puts outside its windows unless a spec
-    /// says otherwise (`walls::window_details`).
+    /// says otherwise: `mix` everywhere, which rolls each culture's own kit
+    /// (`walls::window_details`).
     pub fn window_details(&self) -> walls::WindowDetails {
-        use walls::WindowDetails;
-        match self {
-            Culture::Medieval => WindowDetails::Mix,
-            Culture::Desert | Culture::Japanese => WindowDetails::Plain,
-        }
+        walls::WindowDetails::Mix
     }
 
+    /// Window fill style for this culture.
     pub fn window_fill(&self) -> WindowFill {
         match self {
             Culture::Desert => WindowFill::Open,
-            Culture::Japanese => WindowFill::Fence,
+            Culture::Japanese => WindowFill::Paper,
             Culture::Medieval => WindowFill::Glass,
         }
     }
