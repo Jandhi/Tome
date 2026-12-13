@@ -1,0 +1,9 @@
+{
+    "id": "mangrove_roof_light",
+    "connections": {
+        "darker": "mangrove_roof"
+    },
+    "blocks": {
+        "block": "minecraft:red_terracotta"
+    }
+}

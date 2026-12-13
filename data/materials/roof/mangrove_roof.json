@@ -1,6 +1,9 @@
 {
     "id": "mangrove_roof",
-    "connections": {},
+    "connections": {
+        "lighter": "mangrove_roof_light",
+        "darker": "mangrove_roof_dark"
+    },
     "blocks": {
         "block": {
             "minecraft:mangrove_planks": 3,
