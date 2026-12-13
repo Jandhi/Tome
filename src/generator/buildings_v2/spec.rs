@@ -30,6 +30,7 @@
 //! | `weathering` | not drawn: `heavy` |
 //! | `condition` | not drawn: `aged` (a town rolls it from the district's vibe, `districts::vibe`) |
 //! | `dormers`, `roof_trim` | not drawn: on for medieval, off otherwise (`Culture::roof_detail`; gable roofs only, dormers need a stair or double pitch and a long enough eave) |
+//! | `window_details` | not drawn: `mix` for medieval, `plain` otherwise (`Culture::window_details`); `mix` rolls its kit on the `window_details` stream |
 //! | `timber` | `timber` (medieval; plain elsewhere) |
 //! | `cellar` | `cellar`: the size class's chance and a uniform theme |
 //! | `rooms` | `rooms` / `attic`: the size class's room rules |
@@ -68,6 +69,7 @@
 //! condition: aged
 //! dormers: true
 //! roof_trim: true
+//! window_details: mix
 //! timber: { decorated: { spacing: 3 } }
 //! attic: false
 //! cellar: { theme: wine }
@@ -156,6 +158,10 @@ pub struct HouseSpec {
     /// secondary roof material. Gable roofs only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roof_trim: Option<bool>,
+    /// Outside the windows: `plain`, `shutters`, `sills`, `flower_boxes`,
+    /// `hoods`, or `mix` (a kit rolled per house; `walls::window_details`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_details: Option<super::walls::WindowDetails>,
     /// `plain`, or `{ studded|braced|decorated: { spacing: N } }`.
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_yaml::with::singleton_map")]
     pub timber: Option<TimberPattern>,
@@ -342,6 +348,7 @@ impl HouseSpec {
             condition: Some(bctx.condition),
             dormers: Some(bctx.dormers),
             roof_trim: Some(bctx.roof_trim),
+            window_details: Some(bctx.window_details),
             timber: Some(house.timber_pattern),
             attic: Some(house.has_attic),
             cellar: Some(cellar),
@@ -639,6 +646,7 @@ pub fn resolve(spec: &HouseSpec, seed: HouseSeed, plot_bounds: Rect2D, data: &Lo
     bctx.condition = spec.condition.unwrap_or_default();
     if let Some(d) = spec.dormers { bctx.dormers = d; }
     if let Some(t) = spec.roof_trim { bctx.roof_trim = t; }
+    if let Some(w) = spec.window_details { bctx.window_details = w; }
     bctx.timber_pattern = spec.timber;
     bctx.floors = spec
         .footprint
