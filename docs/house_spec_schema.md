@@ -83,6 +83,7 @@ fits its street. A spec too big for every lot is reported as not built; see
 | `condition` | `new`, `aged`, `decrepit`, `ruin`, `burnt` | aged |
 | `dormers` | `true`, `false` | on for medieval, off otherwise |
 | `roof_trim` | `true`, `false` | on for medieval, off otherwise |
+| `window_details` | `plain`, `shutters`, `sills`, `flower_boxes`, `hoods`, `mix` | `mix` for medieval, `plain` otherwise |
 | `site` | `{ origin: [x, z], front_door }`, mostly written by the generator | where the house stood; `origin` places it in a settlement (see below) |
 
 ### culture
@@ -301,6 +302,17 @@ one (a settlement run prints a note when that happens).
   houses build without.
 - `roof_trim: true` draws a gable roof's outline (the overhang ring and the
   ridge, and a dormer's front edge) in the roof palette's `secondary_roof`.
+- `window_details` puts pieces one block outside the windows so they are not
+  glass flush in the wall: `shutters` (open trapdoors either side, the
+  window's height), `sills` (an upside-down stair under the window, a cell
+  wider each side), `flower_boxes` (soil and a plant under the window, closed
+  by trapdoors in front and at the ends), `hoods` (a stair over the window
+  sloping away from the wall). Each of those puts its piece on every window;
+  `mix` rolls a kit per house (shutters on all storeys or the ground floor
+  only, a stair or slab sill, boxes on some windows, hoods where there are no
+  shutters) from the house's `window_details` stream. Trim is the palette's
+  wood (desert: its stone). Pieces only fill air outside the house: never a
+  lower wing's roof, another opening, a road or terrain.
 
 ### site
 

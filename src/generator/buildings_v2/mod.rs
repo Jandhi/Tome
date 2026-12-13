@@ -149,6 +149,16 @@ impl Culture {
     }
 
     /// Window fill style for this culture.
+    /// What a house of this culture puts outside its windows unless a spec
+    /// says otherwise (`walls::window_details`).
+    pub fn window_details(&self) -> walls::WindowDetails {
+        use walls::WindowDetails;
+        match self {
+            Culture::Medieval => WindowDetails::Mix,
+            Culture::Desert | Culture::Japanese => WindowDetails::Plain,
+        }
+    }
+
     pub fn window_fill(&self) -> WindowFill {
         match self {
             Culture::Desert => WindowFill::Open,
@@ -240,6 +250,9 @@ pub struct BuildingContext {
     pub dormers: bool,
     /// Roof outline (eaves, verges, ridge) in the secondary roof material. Default as `dormers`.
     pub roof_trim: bool,
+    /// Shutters, sills, flower boxes and hoods outside the windows
+    /// (`walls::window_details`). Default per `Culture::window_details`.
+    pub window_details: walls::WindowDetails,
     /// A single back door on the wall opposite the front door, whatever the
     /// house's size (larger houses get one anyway): set by town placement when
     /// the house has a garden behind it. See `walls::place_back_door`.
@@ -289,6 +302,7 @@ impl BuildingContext {
             wetness: culture.home_climate().base_wetness(),
             dormers: culture.roof_detail(),
             roof_trim: culture.roof_detail(),
+            window_details: culture.window_details(),
             back_door: false,
             base_y_override: None,
             seed: None,
