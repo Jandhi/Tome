@@ -3,6 +3,8 @@
 
 pub mod compare;
 pub mod houses;
+#[cfg(feature = "visualizer")]
+pub mod lab;
 pub mod live;
 pub mod offline;
 pub mod ramps;
