@@ -9,7 +9,10 @@
 //! - **Corner fences**: above the cap on each floor-line beam end, a fence
 //!   column rises beside the corner post to the next beam end (or the roof)
 //!   above, like a brace standing outside the corner.
-//! - **Ledge**: top slabs one block out along each floor line between storeys.
+//! - **Ledge**: slabs one block out along each floor line between storeys,
+//!   laid in the house's [`LedgePattern`]: straight, an arc rising to the
+//!   middle of each wall (optionally with a log-end keystone at its crown),
+//!   or straight with a small arch springing beside every post.
 //! - **Jetty corbels**: where an upper floor overhangs the one below, upside-
 //!   down stairs under the overhang hold it up.
 //!
@@ -21,6 +24,7 @@ use crate::util::HashSet;
 use crate::generator::materials::{MaterialId, MaterialPlacer, MaterialRole, Placer};
 use crate::geometry::{Cardinal, Point2D, Point3D};
 use crate::minecraft::BlockForm;
+use crate::noise::RNG;
 
 use super::super::frame::Frame;
 use super::super::pipeline::BuildCtx;
@@ -57,8 +61,33 @@ fn cardinal_name(c: Cardinal) -> &'static str {
     }
 }
 
+/// How the floor-line ledge runs along a wall. Serialised (house spec) as
+/// `straight`, `arc`, `arc_keystone` or `arch`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LedgePattern {
+    /// Top slabs in one unbroken line.
+    Straight,
+    /// Rises in half-block steps from both ends of each wall to its middle
+    /// (walls of five blocks or more; shorter ones stay straight).
+    Arc,
+    /// An arc with a log end, like the corner beam ends, at its crown.
+    ArcKeystone,
+    /// Straight, with an upside-down stair hugging each post so every bay
+    /// springs from its posts like a low arch.
+    Arch,
+}
+
+impl LedgePattern {
+    /// Draw one, evenly weighted.
+    pub fn pick(rng: &mut RNG) -> Self {
+        const ALL: [LedgePattern; 4] = [LedgePattern::Straight, LedgePattern::Arc, LedgePattern::ArcKeystone, LedgePattern::Arch];
+        ALL[rng.rand_i32_range(0, ALL.len() as i32) as usize]
+    }
+}
+
 /// Place beam ends, floor-line ledges and jetty corbels outside the walls.
-pub async fn place_depth_details(ctx: &mut BuildCtx<'_>, frame: &Frame, wall_segs: &WallSegments) {
+pub async fn place_depth_details(ctx: &mut BuildCtx<'_>, frame: &Frame, wall_segs: &WallSegments, ledge: LedgePattern) {
     let editor = &*ctx.editor;
     let data = ctx.data;
     let palette = ctx.palette;
@@ -144,13 +173,29 @@ pub async fn place_depth_details(ctx: &mut BuildCtx<'_>, frame: &Frame, wall_seg
     }
 
     // Ledges and corbels along the floor lines between storeys.
-    let top_slab = state(&[("type", "top")]);
+    // A post: an upright log in the wall just above or below the floor line.
+    let is_post = |p: Point3D| editor.placed_block(p).is_some_and(|b| {
+        let id = b.id.as_str();
+        (id.ends_with("_log") || id.ends_with("_wood"))
+            && b.state.as_ref().and_then(|s| s.get("axis")).map_or(true, |a| a == "y")
+    });
     for seg in wall_segs.segments.iter().filter(|s| s.floor > 0) {
         let y = seg.base_y - 1;
         let out = Point2D::from(seg.facing.opposite());
         let corbel = state(&[("facing", cardinal_name(seg.facing)), ("half", "top")]);
         let cells = segment_cells(seg);
         let last = cells.len().saturating_sub(1);
+        let along = if cells.len() >= 2 { cells[1] - cells[0] } else { Point2D::new(1, 0) };
+        let posts: Vec<usize> = (0..cells.len())
+            .filter(|&i| i == 0 || i == last
+                || is_post(Point3D::new(cells[i].x, seg.base_y, cells[i].y))
+                || is_post(Point3D::new(cells[i].x, y - 1, cells[i].y)))
+            .collect();
+        // Offset to the nearest post: (distance, which way the post lies).
+        let nearest_post = |i: usize| posts.iter()
+            .map(|&k| ((k as i32 - i as i32).abs(), (k as i32 - i as i32).signum()))
+            .filter(|&(d, _)| d > 0)
+            .min();
         for (i, &cell) in cells.iter().enumerate() {
             if !inside_at(seg.floor - 1, cell) {
                 // Jettied: the wall above stands out over air. Corbels at the
@@ -166,8 +211,41 @@ pub async fn place_depth_details(ctx: &mut BuildCtx<'_>, frame: &Frame, wall_seg
                 continue;
             }
             let at = Point3D::new(p.x, y, p.y);
-            if free(at) {
-                plank.place_block(editor, at, BlockForm::Slab, Some(&top_slab), None).await;
+            if !free(at) {
+                continue;
+            }
+            let toward_post = nearest_post(i).filter(|&(d, _)| d == 1).map(|(_, sign)| {
+                Point2D::new(along.x * sign, along.y * sign)
+            });
+            // Arc levels in half-block steps: 0 = top slab a block down,
+            // 1 = bottom slab, 2 = top slab (the straight ledge's height).
+            let arcs = matches!(ledge, LedgePattern::Arc | LedgePattern::ArcKeystone) && last >= 4;
+            let level = if arcs {
+                (2.0 * (std::f64::consts::PI * i as f64 / last as f64).sin()).round() as i32
+            } else {
+                2
+            };
+            let crown = 2 * i == last || 2 * i == last + 1 || 2 * i + 1 == last;
+            if ledge == LedgePattern::ArcKeystone && arcs && crown {
+                // Keystone: a log end pointing out of the wall.
+                let axis = if out.x != 0 { "x" } else { "z" };
+                log.place_block(editor, at, BlockForm::Block, supports_axis.then_some(&state(&[("axis", axis)])), None).await;
+                continue;
+            }
+            if ledge == LedgePattern::Arch {
+                if let Some(dir) = toward_post {
+                    let spring = state(&[("facing", dir_name(dir)), ("half", "top")]);
+                    plank.place_block(editor, at, BlockForm::Stairs, Some(&spring), None).await;
+                    continue;
+                }
+            }
+            let (q, kind) = match level {
+                0 => (Point3D::new(p.x, y - 1, p.y), "top"),
+                1 => (at, "bottom"),
+                _ => (at, "top"),
+            };
+            if free(q) {
+                plank.place_block(editor, q, BlockForm::Slab, Some(&state(&[("type", kind)])), None).await;
             }
         }
     }

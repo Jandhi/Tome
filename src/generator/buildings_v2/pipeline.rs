@@ -109,6 +109,8 @@ pub struct HouseOutput {
     pub roof_style: RoofStyle,
     pub size_class: SizeClass,
     pub timber_pattern: TimberPattern,
+    /// The floor-line ledge pattern (drawn even when timber details are off).
+    pub ledge: super::LedgePattern,
     /// Candidate per-room NPC standing positions (solo scenes), emitted after
     /// furnishing. The settlement's population pass picks how many to staff.
     pub npc_anchors: Vec<AnchorScene>,
@@ -337,9 +339,10 @@ pub async fn build_house(
     shell.extend(ctx.editor.stop_recording());
     // Timber outside the wall plane, once roof and openings are in so it only
     // fills the air they leave. Part of the shell, so it weathers with it.
+    let ledge = bctx.ledge.unwrap_or_else(|| super::LedgePattern::pick(&mut seed.stream("ledge")));
     if bctx.timber_details {
         ctx.editor.start_recording();
-        super::walls::place_depth_details(&mut ctx.on(&mut seed.stream("depth.blocks")), &frame, &wall_segs).await;
+        super::walls::place_depth_details(&mut ctx.on(&mut seed.stream("depth.blocks")), &frame, &wall_segs, ledge).await;
         shell.extend(ctx.editor.stop_recording());
     }
     // Weathering runs once the shell is complete (it needs the windows for
@@ -508,6 +511,7 @@ pub async fn build_house(
         roof_style,
         size_class,
         timber_pattern,
+        ledge,
         npc_anchors,
         weathering: weathered.stats,
         weathering_scores: weathered.scores,

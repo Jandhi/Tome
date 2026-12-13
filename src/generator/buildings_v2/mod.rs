@@ -21,7 +21,7 @@ pub mod walls;
 
 pub use pipeline::{BuildCtx, HouseOutput, build_house};
 pub use seed::HouseSeed;
-pub use self::walls::{TimberPattern, WindowFill};
+pub use self::walls::{LedgePattern, TimberPattern, WindowFill};
 
 use serde::{Deserialize, Serialize};
 
@@ -250,6 +250,9 @@ pub struct BuildingContext {
     /// Timber outside the wall plane: beam ends, floor-line ledges and jetty
     /// corbels (`walls::depth`). On by default per `Culture::timber_details`.
     pub timber_details: bool,
+    /// How the floor-line ledge runs (`walls::LedgePattern`). `None` draws
+    /// one from the house seed's `ledge` stream.
+    pub ledge: Option<LedgePattern>,
     /// A single back door on the wall opposite the front door, whatever the
     /// house's size (larger houses get one anyway): set by town placement when
     /// the house has a garden behind it. See `walls::place_back_door`.
@@ -300,6 +303,7 @@ impl BuildingContext {
             dormers: culture.roof_detail(),
             roof_trim: culture.roof_detail(),
             timber_details: culture.timber_details(),
+            ledge: None,
             back_door: false,
             base_y_override: None,
             seed: None,

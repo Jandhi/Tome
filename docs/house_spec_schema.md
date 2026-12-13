@@ -84,6 +84,7 @@ fits its street. A spec too big for every lot is reported as not built; see
 | `dormers` | `true`, `false` | on for medieval, off otherwise |
 | `roof_trim` | `true`, `false` | on for medieval, off otherwise |
 | `timber_details` | `true`, `false` | on for medieval, off otherwise |
+| `ledge` | `straight`, `arc`, `arc_keystone`, `arch` | drawn per house, evenly |
 | `site` | `{ origin: [x, z], front_door }`, mostly written by the generator | where the house stood; `origin` places it in a settlement (see below) |
 
 ### culture
@@ -278,6 +279,12 @@ one (a settlement run prints a note when that happens).
   up toward the house, and above the cap on each floor line a fence column
   stands beside the corner post up to the next beam end (or the roof). It only
   fills air, so it never cuts into a roof or wing.
+- `ledge` says how that floor-line ledge runs: `straight` (one line of top
+  slabs), `arc` (rising in half-block steps from both ends of each wall to its
+  middle; walls under five blocks stay straight), `arc_keystone` (an arc with a
+  log end at its crown) or `arch` (straight, with an upside-down stair hugging
+  each post so every bay springs like a low arch). Drawn even when timber
+  details are off, so turning them on doesn't reshuffle the rest of the house.
 - `engawa: true` asks for a raised veranda around a Japanese house (an error on
   other cultures). Also a request: a core too small once inset builds plain.
 - `knee_wall`, `tall_top_floor`: alternative upper-storey proportions, off
