@@ -9,34 +9,17 @@
 //!   on it, its front and ends closed by open trapdoors, so the box reads as
 //!   a wooden planter from the street.
 //! - **Hood**: a stair over the window, one out, sloping down and away from
-//!   the wall like a little drip roof; on Japanese houses in the roof's
-//!   tiles, a small pent eave (hisashi).
-//! - **Screen**: a lattice of fences one out over the whole window, capped
-//!   by a slab (or the hood) and standing on a sill: a mashrabiya on desert
-//!   houses, a koshi grille on Japanese ones (in the second wood, so it
-//!   stands apart from the window's own fence lattice).
-//! - **Surround**: stone jambs either side, a lintel over and a slab sill
-//!   under, one out, so the window reads as set deep into a thick wall.
-//! - **Awning**: a wall banner in the town colour hung over the top of the
-//!   window, a cloth shade.
-//! - **Blind**: a bamboo trapdoor over the window's top row, a half-rolled
-//!   reed blind (sudare).
-//! - **Pots**: a potted plant on each end of the sill.
+//!   the wall like a little drip roof.
 //!
 //! [`WindowDetails`] picks one treatment for every window (to compare them)
 //! or `mix`, which rolls a kit per house and varies it per storey and per
-//! window from the house's own `window_details` stream. Each culture has its
-//! own `mix`: medieval shutters, sills, boxes and hoods; desert only light
-//! pieces (potted plants and sills; surrounds, mashrabiyas and awnings wait
-//! for deeper desert walls and are pinned by a spec); Japanese koshi,
-//! hisashi and bonsai pots.
+//! window from the house's own `window_details` stream.
 //!
 //! Runs once the openings are in, before weathering. It only fills air
 //! outside the house: never a cell of the footprint on any floor (a lower
 //! wing's roof, a jetty), never another window or door, and on the ground
 //! floor never a road or a cell the terrain fills. The wooden pieces are
-//! recorded into the shell so they weather; soil, plants, pots, banners and
-//! blinds are not.
+//! recorded into the shell so they weather; soil and plants are not.
 
 use serde::{Deserialize, Serialize};
 
@@ -67,16 +50,6 @@ pub enum WindowDetails {
     FlowerBoxes,
     /// A stair hood over every window.
     Hoods,
-    /// A fence lattice over every window, capped, on a sill.
-    Screens,
-    /// Stone jambs, lintel and sill round every window.
-    Surrounds,
-    /// A town-colour banner over every window, on a slab sill.
-    Awnings,
-    /// A bamboo blind over every window's top row.
-    Blinds,
-    /// A sill with a potted plant at each end under every window.
-    Pots,
     /// A kit rolled per house, varied per storey and window.
     Mix,
 }
@@ -99,34 +72,10 @@ struct Storey {
     /// `under` (0 for none).
     box_chance: u32,
     hood: bool,
-    screen: bool,
-    surround: bool,
-    awning: bool,
-    blind: bool,
-    pots: bool,
 }
 
 impl Storey {
-    const PLAIN: Storey = Storey {
-        shutters: false,
-        under: Under::None,
-        box_chance: 0,
-        hood: false,
-        screen: false,
-        surround: false,
-        awning: false,
-        blind: false,
-        pots: false,
-    };
-}
-
-/// Potted plants for a culture's sills.
-fn pot_plants(culture: Culture) -> &'static [&'static str] {
-    match culture {
-        Culture::Medieval => &["minecraft:potted_red_tulip", "minecraft:potted_poppy", "minecraft:potted_fern"],
-        Culture::Desert => &["minecraft:potted_cactus", "minecraft:potted_cactus", "minecraft:potted_dead_bush", "minecraft:potted_red_tulip"],
-        Culture::Japanese => &["minecraft:potted_azalea_bush", "minecraft:potted_flowering_azalea_bush", "minecraft:potted_bamboo", "minecraft:potted_fern"],
-    }
+    const PLAIN: Storey = Storey { shutters: false, under: Under::None, box_chance: 0, hood: false };
 }
 
 /// Plants for a culture's flower boxes.
@@ -151,7 +100,7 @@ fn plants(culture: Culture) -> &'static [&'static str] {
 }
 
 /// Every storey's treatment, per floor index.
-fn plan(details: WindowDetails, culture: Culture, floors: u32, rng: &mut crate::noise::RNG) -> Vec<Storey> {
+fn plan(details: WindowDetails, floors: u32, rng: &mut crate::noise::RNG) -> Vec<Storey> {
     let all = |s: Storey| vec![s; floors as usize];
     match details {
         WindowDetails::Plain => all(Storey::PLAIN),
@@ -159,14 +108,6 @@ fn plan(details: WindowDetails, culture: Culture, floors: u32, rng: &mut crate::
         WindowDetails::Sills => all(Storey { under: Under::StairSill, ..Storey::PLAIN }),
         WindowDetails::FlowerBoxes => all(Storey { box_chance: 100, ..Storey::PLAIN }),
         WindowDetails::Hoods => all(Storey { hood: true, ..Storey::PLAIN }),
-        // Japanese koshi take a tiled eave for their cap.
-        WindowDetails::Screens => all(Storey { screen: true, under: Under::SlabSill, hood: culture == Culture::Japanese, ..Storey::PLAIN }),
-        WindowDetails::Surrounds => all(Storey { surround: true, under: Under::SlabSill, ..Storey::PLAIN }),
-        WindowDetails::Awnings => all(Storey { awning: true, under: Under::SlabSill, ..Storey::PLAIN }),
-        WindowDetails::Blinds => all(Storey { blind: true, ..Storey::PLAIN }),
-        WindowDetails::Pots => all(Storey { under: Under::SlabSill, pots: true, ..Storey::PLAIN }),
-        WindowDetails::Mix if culture == Culture::Desert => desert_mix(floors, rng),
-        WindowDetails::Mix if culture == Culture::Japanese => japanese_mix(floors, rng),
         WindowDetails::Mix => {
             // One main treatment per house, so a facade reads as one idea
             // (sills and hoods on every storey stack into ledges), plus a
@@ -200,40 +141,6 @@ fn plan(details: WindowDetails, culture: Culture, floors: u32, rng: &mut crate::
     }
 }
 
-/// Desert `mix`: kept light until desert walls have depth of their own
-/// (piers, thick reveals), so the heavier pieces (surrounds, mashrabiya
-/// screens, awnings) stay out of it and only come when a spec pins them.
-/// About half the houses stay plain; the rest get potted plants (on the
-/// ground by the ground-floor windows, on slab sills above) or bare sills.
-fn desert_mix(floors: u32, rng: &mut crate::noise::RNG) -> Vec<Storey> {
-    let main = rng.rand_i32_range(0, 100);
-    let sill = Storey { under: Under::SlabSill, ..Storey::PLAIN };
-    let kit = match main {
-        0..=49 => Storey::PLAIN,
-        50..=79 => Storey { pots: true, ..sill },
-        _ => sill,
-    };
-    vec![kit; floors as usize]
-}
-
-/// Japanese `mix`: the ground floor takes the piece; the upper storeys,
-/// under the deep eaves, stay bare. Blinds are left out: over a shoji's
-/// paper they read as a second, busier panel.
-fn japanese_mix(floors: u32, rng: &mut crate::noise::RNG) -> Vec<Storey> {
-    let main = rng.rand_i32_range(0, 100);
-    let ground = match main {
-        // Koshi grilles under a tiled eave.
-        0..=34 => Storey { screen: true, under: Under::SlabSill, hood: true, ..Storey::PLAIN },
-        // A tiled eave (hisashi).
-        35..=59 => Storey { hood: true, ..Storey::PLAIN },
-        // Bonsai pots, on a sill (or the ground) under a tiled eave.
-        60..=79 => Storey { hood: true, under: Under::SlabSill, pots: true, ..Storey::PLAIN },
-        // Bonsai pots alone.
-        _ => Storey { under: Under::SlabSill, pots: true, ..Storey::PLAIN },
-    };
-    (0..floors).map(|f| if f == 0 { ground } else { Storey::PLAIN }).collect()
-}
-
 /// The first of `roles` the palette has whose material can make `form`.
 fn material_with(ctx: &BuildCtx<'_>, roles: &[MaterialRole], form: BlockForm) -> Option<MaterialId> {
     roles.iter().filter_map(|r| ctx.palette.get_material(*r)).find(|m| ctx.data.materials.get(*m).is_some_and(|mat| mat.has_form(&form))).cloned()
@@ -252,11 +159,10 @@ fn state(pairs: &[(&str, String)]) -> std::collections::HashMap<String, String> 
     pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
 }
 
-/// Blocks placed by [`plant_window_boxes`] once the shell recording is
-/// stopped (they are not walls to weather): the flower boxes' soil and
-/// plants, pots, awning banners and bamboo blinds, in order.
+/// Soil and plants for the flower boxes, placed by [`plant_window_boxes`]
+/// once the shell recording is stopped (they are not walls to weather).
 #[derive(Debug, Default)]
-pub struct WindowBoxPlants(Vec<(Point3D, String)>);
+pub struct WindowBoxPlants(Vec<(Point3D, &'static str)>);
 
 /// Place window details for every window of the house. `ctx.rng` should be
 /// the house's own `window_details` stream. Every block placed here is a
@@ -267,11 +173,8 @@ pub async fn place_window_details(ctx: &mut BuildCtx<'_>, frame: &Frame, wall_se
         return WindowBoxPlants::default();
     }
     let floors = frame.max_floors().max(1);
-    let storeys = plan(details, culture, floors, &mut *ctx.rng);
+    let storeys = plan(details, floors, &mut *ctx.rng);
     let mut rng = ctx.rng.derive();
-    // The newer pieces' placers on a stream of their own, so adding them
-    // left the medieval kit's rolls unchanged.
-    let mut extra = ctx.rng.derive();
 
     // Shutters and boxes in the trim wood; sills and hoods in the trim wood
     // for timber cultures, the stone elsewhere.
@@ -283,37 +186,12 @@ pub async fn place_window_details(ctx: &mut BuildCtx<'_>, frame: &Frame, wall_se
     let trapdoor_id = material_with(ctx, &wood_roles, BlockForm::Trapdoor);
     let stair_id = material_with(ctx, trim_roles, BlockForm::Stairs);
     let slab_id = material_with(ctx, trim_roles, BlockForm::Slab).or_else(|| stair_id.clone());
-    // Japanese hoods are little tiled eaves in the roof's material; other
-    // cultures' hoods share the sills' stair placer.
-    let hood_id = match culture {
-        Culture::Japanese => material_with(ctx, &[MaterialRole::PrimaryRoof, MaterialRole::SecondaryRoof], BlockForm::Stairs),
-        _ => None,
-    };
-    // Koshi in the second wood, to stand apart from the window's own fence
-    // lattice in the first. Mashrabiyas are dark wood whatever the palette:
-    // the desert palettes' pale birch vanishes against sandstone.
-    let screen_roles: &[MaterialRole] = match culture {
-        Culture::Japanese => &[MaterialRole::SecondaryWood, MaterialRole::PrimaryWood],
-        _ => &wood_roles,
-    };
-    let dark_wood = MaterialId::new("dark_oak_planks".to_string());
-    let fence_id = Some(dark_wood)
-        .filter(|m| culture == Culture::Desert && ctx.data.materials.get(m).is_some_and(|mat| mat.has_form(&BlockForm::Fence)))
-        .or_else(|| material_with(ctx, screen_roles, BlockForm::Fence));
-    let stone_id = material_with(ctx, &[MaterialRole::SecondaryStone, MaterialRole::PrimaryStone], BlockForm::Block);
-    let banner = format!("minecraft:{}_wall_banner", { let c: String = ctx.palette.primary_color.unwrap_or(crate::minecraft::Color::White).into(); c });
 
     let editor = &*ctx.editor;
     let data = ctx.data;
     let mut r1 = rng.derive();
     let mut r2 = rng.derive();
     let mut r3 = rng.derive();
-    let mut r4 = extra.derive();
-    let mut r5 = extra.derive();
-    let mut r6 = extra.derive();
-    let mut hood = hood_id.map(|id| MaterialPlacer::new(Placer::new(&data.materials, &mut r4), id));
-    let mut fence = fence_id.map(|id| MaterialPlacer::new(Placer::new(&data.materials, &mut r5), id));
-    let mut stone = stone_id.map(|id| MaterialPlacer::new(Placer::new(&data.materials, &mut r6), id));
     let mut trapdoor = trapdoor_id.map(|id| MaterialPlacer::new(Placer::new(&data.materials, &mut r1), id));
     let mut stair = stair_id.map(|id| MaterialPlacer::new(Placer::new(&data.materials, &mut r2), id));
     let mut slab = slab_id.map(|id| MaterialPlacer::new(Placer::new(&data.materials, &mut r3), id));
@@ -339,7 +217,7 @@ pub async fn place_window_details(ctx: &mut BuildCtx<'_>, frame: &Frame, wall_se
     };
     let free = |p: Point3D, taken: &HashSet<Point3D>| !taken.contains(&p) && editor.placed_block(p).map_or(true, |b| b.id.is_air());
 
-    let mut plants_at: Vec<(Point3D, String)> = Vec::new();
+    let mut plants_at: Vec<(Point3D, &'static str)> = Vec::new();
     for seg in &wall_segs.segments {
         let storey = storeys.get(seg.floor as usize).copied().unwrap_or(Storey::PLAIN);
         let inside = &inside[(seg.floor as usize).min(inside.len() - 1)];
@@ -393,91 +271,6 @@ pub async fn place_window_details(ctx: &mut BuildCtx<'_>, frame: &Frame, wall_se
                 }
             }
 
-            // Stone jambs either side, the window's height, and a lintel
-            // over, a cell wider each side.
-            if storey.surround {
-                if let Some(pl) = stone.as_mut() {
-                    for i in [first - 1, last + 1] {
-                        let p = outside(i);
-                        if !wall_at(i) || !(y0..=y1).all(|y| ok(p, y, &taken)) {
-                            continue;
-                        }
-                        for y in y0..=y1 {
-                            let at = Point3D::new(p.x, y, p.y);
-                            pl.place_block(editor, at, BlockForm::Block, None, None).await;
-                            taken.insert(at);
-                        }
-                    }
-                    for i in (first - 1)..=(last + 1) {
-                        let p = outside(i);
-                        if (0..cells.len() as i32).contains(&i) && ok(p, y1 + 1, &taken) {
-                            let at = Point3D::new(p.x, y1 + 1, p.y);
-                            pl.place_block(editor, at, BlockForm::Block, None, None).await;
-                            taken.insert(at);
-                        }
-                    }
-                }
-            }
-
-            // A fence lattice over the whole window and a cell of wall each
-            // side (so even a one-wide window's fences join into a lattice),
-            // capped by a slab unless the hood caps it.
-            if storey.screen {
-                if let Some(fc) = fence.as_mut() {
-                    let (a, b) = (first - i32::from(wall_at(first - 1)), last + i32::from(wall_at(last + 1)));
-                    let fits = (a..=b).all(|i| (y0..=y1).all(|y| ok(outside(i), y, &taken)));
-                    if fits {
-                        for i in a..=b {
-                            let p = outside(i);
-                            for y in y0..=y1 {
-                                let at = Point3D::new(p.x, y, p.y);
-                                fc.place_block(editor, at, BlockForm::Fence, None, None).await;
-                                taken.insert(at);
-                            }
-                        }
-                        if !storey.hood {
-                            if let Some(pl) = slab.as_mut() {
-                                let st = state(&[("type", "bottom".into())]);
-                                for i in a..=b {
-                                    let p = outside(i);
-                                    if ok(p, y1 + 1, &taken) {
-                                        let at = Point3D::new(p.x, y1 + 1, p.y);
-                                        pl.place_block(editor, at, BlockForm::Slab, Some(&st), None).await;
-                                        taken.insert(at);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // A bamboo blind over the top row, unless something is already there.
-            if storey.blind && o.height >= 2 {
-                for i in first..=last {
-                    let p = outside(i);
-                    if ok(p, y1, &taken) {
-                        let at = Point3D::new(p.x, y1, p.y);
-                        taken.insert(at);
-                        plants_at.push((at, format!("minecraft:bamboo_trapdoor[facing={},open=true,half=top]", out_c.to_string())));
-                    }
-                }
-            }
-
-            // A cloth awning: a banner hung from the wall over the window. It
-            // hangs two rows, so a one-high window would vanish behind it.
-            if storey.awning && o.height >= 2 {
-                for i in first..=last {
-                    let p = outside(i);
-                    if ok(p, y1 + 1, &taken) && ok(p, y1, &taken) {
-                        let at = Point3D::new(p.x, y1 + 1, p.y);
-                        taken.insert(at);
-                        taken.insert(Point3D::new(p.x, y1, p.y));
-                        plants_at.push((at, format!("{banner}[facing={}]", out_c.to_string())));
-                    }
-                }
-            }
-
             // Under the window: a flower box on some, else the storey's sill.
             let ys = y0 - 1;
             let under = if storey.box_chance > 0 && rng.percent(storey.box_chance as i32) { Under::Box } else { storey.under };
@@ -489,34 +282,18 @@ pub async fn place_window_details(ctx: &mut BuildCtx<'_>, frame: &Frame, wall_se
                         _ => (slab.as_mut(), BlockForm::Slab, state(&[("type", "top".into())])),
                     };
                     if let Some(pl) = placer {
-                        // The window's width, and a cell further each side
-                        // where wall (and no jamb stands there).
+                        // The window's width, and a cell further each side where wall.
                         for i in (first - 1)..=(last + 1) {
-                            let end = i < first || i > last;
-                            if end && !wall_at(i) {
+                            if (i < first || i > last) && !wall_at(i) {
                                 continue;
                             }
                             let p = outside(i);
                             // A sill standing on the ground reads as a step: skip it.
                             let on_ground = seg.floor == 0 && world.get_height_at(p).is_some_and(|h| h >= ys);
-                            // The pots then stand on the ground either side.
-                            if on_ground && storey.pots && end && world.get_height_at(p) == Some(ys) && ok(p, ys, &taken) {
-                                let at = Point3D::new(p.x, ys, p.y);
-                                let list = pot_plants(culture);
-                                taken.insert(at);
-                                plants_at.push((at, list[rng.rand_i32_range(0, list.len() as i32) as usize].to_string()));
-                            }
                             if !on_ground && ok(p, ys, &taken) {
                                 let at = Point3D::new(p.x, ys, p.y);
                                 pl.place_block(editor, at, form.clone(), Some(&st), None).await;
                                 taken.insert(at);
-                                // A pot on each end of the sill.
-                                let above = at + Point3D::new(0, 1, 0);
-                                if storey.pots && end && ok(p, ys + 1, &taken) {
-                                    let list = pot_plants(culture);
-                                    taken.insert(above);
-                                    plants_at.push((above, list[rng.rand_i32_range(0, list.len() as i32) as usize].to_string()));
-                                }
                             }
                         }
                     }
@@ -554,15 +331,14 @@ pub async fn place_window_details(ctx: &mut BuildCtx<'_>, frame: &Frame, wall_se
                         let at = Point3D::new(p.x, ys, p.y);
                         taken.insert(at);
                         taken.insert(at + Point3D::new(0, 1, 0));
-                        plants_at.push((at, "minecraft:coarse_dirt".to_string()));
-                        plants_at.push((at + Point3D::new(0, 1, 0), (if k % 2 == 0 { a } else { b }).to_string()));
+                        plants_at.push((at, if k % 2 == 0 { a } else { b }));
                     }
                 }
             }
 
             // A hood over the window, a cell wider each side.
             if storey.hood {
-                if let Some(pl) = hood.as_mut().or(stair.as_mut()) {
+                if let Some(pl) = stair.as_mut() {
                     let yh = y1 + 1;
                     let st = state(&[("facing", seg.facing.to_string()), ("half", "bottom".into())]);
                     for i in (first - 1)..=(last + 1) {
@@ -584,12 +360,13 @@ pub async fn place_window_details(ctx: &mut BuildCtx<'_>, frame: &Frame, wall_se
     WindowBoxPlants(plants_at)
 }
 
-/// Place the soil, plants, pots, banners and blinds [`place_window_details`]
-/// left out of the shell.
+/// Fill the flower boxes [`place_window_details`] built.
 pub async fn plant_window_boxes(editor: &crate::editor::Editor, plants: WindowBoxPlants) {
-    for (at, block) in plants.0 {
-        if let Some(b) = string_to_block(&block) {
-            editor.place_block_forced(&b, at).await;
+    let soil = string_to_block("minecraft:coarse_dirt").expect("soil block");
+    for (at, plant) in plants.0 {
+        editor.place_block_forced(&soil, at).await;
+        if let Some(b) = string_to_block(plant) {
+            editor.place_block_forced(&b, at + Point3D::new(0, 1, 0)).await;
         }
     }
 }

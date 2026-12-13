@@ -7,8 +7,8 @@
 //! - [`openings`] — door/window planning and rendering.
 //! - [`infill`] — panel block fill.
 //! - [`timber`] — corner posts, crossbeams, and decorative timber.
-//! - [`window_details`] — shutters, sills, boxes, hoods, screens, surrounds,
-//!   awnings, blinds and pots outside the windows.
+//! - [`window_details`] — shutters, sills, flower boxes and hoods outside
+//!   the windows.
 //! - [`weathering`] — repaints the whole exterior shell (foundation, walls,
 //!   frame, roof, windows) with weathering-ramp steps, once openings are cut.
 

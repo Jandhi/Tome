@@ -30,7 +30,7 @@
 //! | `weathering` | not drawn: `heavy` |
 //! | `condition` | not drawn: `aged` (a town rolls it from the district's vibe, `districts::vibe`) |
 //! | `dormers`, `roof_trim` | not drawn: on for medieval, off otherwise (`Culture::roof_detail`; gable roofs only, dormers need a stair or double pitch and a long enough eave) |
-//! | `window_details` | not drawn: `mix` (`Culture::window_details`), which rolls the culture's own kit on the `window_details` stream |
+//! | `window_details` | not drawn: `mix` for medieval, `plain` otherwise (`Culture::window_details`); `mix` rolls its kit on the `window_details` stream |
 //! | `timber` | `timber` (medieval; plain elsewhere) |
 //! | `cellar` | `cellar`: the size class's chance and a uniform theme |
 //! | `rooms` | `rooms` / `attic`: the size class's room rules |
@@ -159,8 +159,7 @@ pub struct HouseSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roof_trim: Option<bool>,
     /// Outside the windows: `plain`, `shutters`, `sills`, `flower_boxes`,
-    /// `hoods`, `screens`, `surrounds`, `awnings`, `blinds`, `pots`, or `mix`
-    /// (a kit of the culture's pieces rolled per house; `walls::window_details`).
+    /// `hoods`, or `mix` (a kit rolled per house; `walls::window_details`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_details: Option<super::walls::WindowDetails>,
     /// `plain`, or `{ studded|braced|decorated: { spacing: N } }`.

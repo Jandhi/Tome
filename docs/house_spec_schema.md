@@ -83,7 +83,7 @@ fits its street. A spec too big for every lot is reported as not built; see
 | `condition` | `new`, `aged`, `decrepit`, `ruin`, `burnt` | aged |
 | `dormers` | `true`, `false` | on for medieval, off otherwise |
 | `roof_trim` | `true`, `false` | on for medieval, off otherwise |
-| `window_details` | `plain`, `shutters`, `sills`, `flower_boxes`, `hoods`, `screens`, `surrounds`, `awnings`, `blinds`, `pots`, `mix` | `mix` (each culture rolls its own kit) |
+| `window_details` | `plain`, `shutters`, `sills`, `flower_boxes`, `hoods`, `mix` | `mix` for medieval, `plain` otherwise |
 | `site` | `{ origin: [x, z], front_door }`, mostly written by the generator | where the house stood; `origin` places it in a settlement (see below) |
 
 ### culture
@@ -307,25 +307,11 @@ one (a settlement run prints a note when that happens).
   window's height), `sills` (an upside-down stair under the window, a cell
   wider each side), `flower_boxes` (soil and a plant under the window, closed
   by trapdoors in front and at the ends), `hoods` (a stair over the window
-  sloping away from the wall; Japanese: in the roof tiles, a hisashi eave),
-  `screens` (a fence lattice over the window and a cell each side on a slab
-  sill, capped by a slab or, Japanese, the tiled eave: a dark-oak mashrabiya
-  in the desert, a koshi grille in the second wood in Japan), `surrounds`
-  (stone jambs, lintel and slab sill, so the window looks set deep in the
-  wall), `awnings` (a town-colour banner hung over a window two or more
-  high, on a slab sill), `blinds` (a bamboo trapdoor over the top row, a
-  sudare), `pots` (a slab sill with a potted plant at each end; on the
-  ground beside a ground-floor window). Each of those puts its piece on every
-  window; `mix` rolls a kit per house from the house's `window_details`
-  stream, by culture. Medieval: shutters on all storeys or the ground floor
+  sloping away from the wall). Each of those puts its piece on every window;
+  `mix` rolls a kit per house (shutters on all storeys or the ground floor
   only, a stair or slab sill, boxes on some windows, hoods where there are no
-  shutters. Desert, kept light until its walls have depth of their own: about
-  half the houses plain, the rest potted plants and slab sills or bare sills
-  (surrounds, screens and awnings only when pinned). Japanese: on the ground
-  floor koshi under a tiled eave, an eave alone, bonsai pots under an eave,
-  or pots alone; upper storeys (under the deep eaves) nothing. Japanese
-  windows themselves are shoji: a birch trapdoor set back in the opening.
-  Trim is the palette's wood (desert: its stone). Pieces only fill air outside the house: never a
+  shutters) from the house's `window_details` stream. Trim is the palette's
+  wood (desert: its stone). Pieces only fill air outside the house: never a
   lower wing's roof, another opening, a road or terrain.
 
 ### site
