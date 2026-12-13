@@ -83,6 +83,8 @@ fits its street. A spec too big for every lot is reported as not built; see
 | `condition` | `new`, `aged`, `decrepit`, `ruin`, `burnt` | aged |
 | `dormers` | `true`, `false` | on for medieval, off otherwise |
 | `roof_trim` | `true`, `false` | on for medieval, off otherwise |
+| `timber_details` | `true`, `false` | on for medieval, off otherwise |
+| `ledge` | `straight`, `arc`, `arc_keystone`, `arch` | drawn per house, evenly |
 | `site` | `{ origin: [x, z], front_door }`, mostly written by the generator | where the house stood; `origin` places it in a settlement (see below) |
 
 ### culture
@@ -269,6 +271,20 @@ one (a settlement run prints a note when that happens).
 - `jetty: true` asks for the upper floors to overhang the ground floor
   (medieval timber framing). It is a request: a shape, floor count or plot
   that can't take one builds flush, and the resolved spec still says `true`.
+- `timber_details` (on for medieval unless pinned `false`) lays timber one
+  block outside the walls so the facade is not one flat plane: the crossbeams
+  run one block past every outside corner as log ends, a ledge of top slabs
+  runs along each floor line between storeys, and upside-down stairs hold up a
+  jetty's overhang. Every beam end with air above it gets a stair cap sloping
+  up toward the house, and above the cap on each floor line a fence column
+  stands beside the corner post up to the next beam end (or the roof). It only
+  fills air, so it never cuts into a roof or wing.
+- `ledge` says how that floor-line ledge runs: `straight` (one line of top
+  slabs), `arc` (rising in half-block steps from both ends of each wall to its
+  middle; walls under five blocks stay straight), `arc_keystone` (an arc with a
+  log end at its crown) or `arch` (straight, with an upside-down stair hugging
+  each post so every bay springs like a low arch). Drawn even when timber
+  details are off, so turning them on doesn't reshuffle the rest of the house.
 - `engawa: true` asks for a raised veranda around a Japanese house (an error on
   other cultures). Also a request: a core too small once inset builds plain.
 - `knee_wall`, `tall_top_floor`: alternative upper-storey proportions, off

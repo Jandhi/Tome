@@ -28,6 +28,7 @@
 //! | `walls.blocks` | wall infill block variation |
 //! | `timber` | timber pattern auto-pick |
 //! | `frame.blocks` | timber frame placement (posts, braces, panel shapes) |
+//! | `ledge` | floor-line ledge pattern (`LedgePattern::pick`) |
 //! | `roof.ridge` | gable ridge axis per rect |
 //! | `roof.chimney` | which tallest rect carries the chimney, and where |
 //! | `roof.parapet` | flat-roof parapet style |

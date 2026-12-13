@@ -7,18 +7,22 @@
 //! - [`openings`] — door/window planning and rendering.
 //! - [`infill`] — panel block fill.
 //! - [`timber`] — corner posts, crossbeams, and decorative timber.
+//! - [`depth`] — timber outside the wall plane: beam ends, floor-line ledges,
+//!   jetty corbels.
 //! - [`weathering`] — repaints the whole exterior shell (foundation, walls,
 //!   frame, roof, windows) with weathering-ramp steps, once openings are cut.
 
 #[cfg(test)]
 mod test;
 
+mod depth;
 mod infill;
 mod openings;
 mod segments;
 mod timber;
 mod weathering;
 
+pub use depth::{LedgePattern, place_depth_details};
 pub use infill::{WallInfill, place_wall_infill};
 pub use openings::{
     WindowFill, boundary_cell_set, place_back_door, place_doors, place_openings, place_terrace_doors, place_windows,

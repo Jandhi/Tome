@@ -55,6 +55,7 @@ Generation is deterministic in the seed only because generator code imports `cra
 - Every run tees its log to `output/logs/<date>/run_<time>.log` (`src/util/logging.rs`, level from `RUST_LOG`); old logs are pruned to the newest 500 MB at startup. Keep per-block or per-cell messages at `trace!`.
 - `render_ascii(&Blueprint)` in `src/generator/buildings_v2/blueprint.rs` produces a terminal-friendly per-floor ASCII dump with BR cells (`*`), stairs (arrows + `/`), doors, windows, and furniture (single-character codes). `build_furnished_houses_offline` writes both SVG and `.txt` ASCII per building under `output/`. Use the ASCII dump when diagnosing cell-level layout issues — it's much faster to read than SVG XML.
 - `check_building_invariants(&frame, &room_plan)` in `rooms/mod.rs` asserts that (a) every interior-edge cell has an actual wall block on its outside, and (b) every `BlockedReachable` cell has a walkable neighbor after furnishing. Called by `run_furnished_houses_pipeline` per building.
+- `TOME_FRAME_ONLY=1` (any run) leaves the wall infill and openings (glass, doors) out of every buildings_v2 house, so renders show only the timber frame, the depth timber (`walls/depth.rs`) and the roof: use it to check beams, posts and jetty overhangs meet (e.g. `--houses --culture medieval --size hall --weathering none --px 16`).
 - `pipeline_invariants_property_test` runs 12 buildings × 20 seeds through the offline pipeline with invariant checks — the canonical regression guard for furnish/rooms/walls changes. Runs in ~7 seconds.
 
 ### CellState semantics

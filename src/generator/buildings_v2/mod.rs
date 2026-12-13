@@ -21,7 +21,7 @@ pub mod walls;
 
 pub use pipeline::{BuildCtx, HouseOutput, build_house};
 pub use seed::HouseSeed;
-pub use self::walls::{TimberPattern, WindowFill};
+pub use self::walls::{LedgePattern, TimberPattern, WindowFill};
 
 use serde::{Deserialize, Serialize};
 
@@ -186,6 +186,13 @@ impl Culture {
         }
     }
 
+    /// Whether this culture's houses get timber outside the wall plane (beam
+    /// ends, floor-line ledges, jetty corbels; `walls::depth`) unless a spec
+    /// says otherwise. Medieval timber framing only.
+    pub fn timber_details(&self) -> bool {
+        matches!(self, Culture::Medieval)
+    }
+
     /// Percent chance that each rect (core or wing) is forced square during
     /// footprint generation. Square rects get domed roofs under the flat-roof
     /// (desert) path — see `roof::dome`. Non-desert cultures keep their natural
@@ -240,6 +247,12 @@ pub struct BuildingContext {
     pub dormers: bool,
     /// Roof outline (eaves, verges, ridge) in the secondary roof material. Default as `dormers`.
     pub roof_trim: bool,
+    /// Timber outside the wall plane: beam ends, floor-line ledges and jetty
+    /// corbels (`walls::depth`). On by default per `Culture::timber_details`.
+    pub timber_details: bool,
+    /// How the floor-line ledge runs (`walls::LedgePattern`). `None` draws
+    /// one from the house seed's `ledge` stream.
+    pub ledge: Option<LedgePattern>,
     /// A single back door on the wall opposite the front door, whatever the
     /// house's size (larger houses get one anyway): set by town placement when
     /// the house has a garden behind it. See `walls::place_back_door`.
@@ -289,6 +302,8 @@ impl BuildingContext {
             wetness: culture.home_climate().base_wetness(),
             dormers: culture.roof_detail(),
             roof_trim: culture.roof_detail(),
+            timber_details: culture.timber_details(),
+            ledge: None,
             back_door: false,
             base_y_override: None,
             seed: None,
