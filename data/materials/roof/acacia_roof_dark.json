@@ -1,0 +1,12 @@
+{
+    "id": "acacia_roof_dark",
+    "connections": {},
+    "blocks": {
+        "block": {
+            "minecraft:mangrove_planks": 1,
+            "minecraft:stripped_mangrove_wood": 1
+        },
+        "stairs": "minecraft:mangrove_stairs",
+        "slab": "minecraft:mangrove_slab"
+    }
+}

@@ -1,0 +1,29 @@
+{
+    "id": "brick_tile_roof",
+    "connections": {
+        "more_worn": "brick_tile_roof_worn",
+        "lighter": "brick_tile_roof_light",
+        "darker": "brick_tile_roof_dark"
+    },
+    "blocks": {
+        "block": {
+            "minecraft:bricks": 4,
+            "minecraft:granite": 2,
+            "minecraft:polished_granite": 1,
+            "minecraft:mud_bricks": 1
+        },
+        "stairs": {
+            "minecraft:brick_stairs": 4,
+            "minecraft:granite_stairs": 2,
+            "minecraft:polished_granite_stairs": 1,
+            "minecraft:mud_brick_stairs": 1
+        },
+        "slab": {
+            "minecraft:brick_slab": 4,
+            "minecraft:granite_slab": 2,
+            "minecraft:polished_granite_slab": 1,
+            "minecraft:mud_brick_slab": 1
+        },
+        "wall": "minecraft:mud_brick_wall"
+    }
+}

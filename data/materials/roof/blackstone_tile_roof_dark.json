@@ -1,0 +1,13 @@
+{
+    "id": "blackstone_tile_roof_dark",
+    "connections": {},
+    "blocks": {
+        "block": {
+            "minecraft:polished_blackstone_bricks": 2,
+            "minecraft:cracked_polished_blackstone_bricks": 1,
+            "minecraft:blackstone": 1
+        },
+        "stairs": "minecraft:polished_blackstone_brick_stairs",
+        "slab": "minecraft:polished_blackstone_brick_slab"
+    }
+}
