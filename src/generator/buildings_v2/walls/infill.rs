@@ -17,9 +17,11 @@ pub enum WallInfill {
     Solid,
     /// PrimaryStone for most of the wall, SecondaryStone on the bottom row.
     StoneBase,
-    /// Japanese shoji-style: PrimaryWall (white) panels over a PrimaryWood
+    /// Japanese: PrimaryWall (white plaster) panels over a PrimaryWood
     /// (timber) baseboard, divided by evenly spaced vertical PrimaryWood beams
-    /// so the white panels read as 2–4 blocks wide.
+    /// so the white panels read as 2–4 blocks wide. On a paper run (see
+    /// [`place_wall_infill`]) each panel cell is a birch trapdoor flush with
+    /// the outer face instead: a shoji wall.
     TimberPanels,
 }
 
@@ -85,6 +87,7 @@ impl WallInfill {
         data: &LoadedData,
         palette: &Palette,
         rng: &mut RNG,
+        paper: bool,
     ) {
         match self {
             WallInfill::Solid => {
@@ -152,10 +155,24 @@ impl WallInfill {
                 }
             }
             WallInfill::TimberPanels => {
-                let white_id = palette
-                    .get_material(MaterialRole::PrimaryWall)
-                    .expect("No primary wall material")
-                    .clone();
+                // Paper is birch whatever the palette: its pale panes read
+                // as paper.
+                let white_id = if paper {
+                    crate::generator::materials::MaterialId::new("birch_planks".to_string())
+                } else {
+                    palette
+                        .get_material(MaterialRole::PrimaryWall)
+                        .expect("No primary wall material")
+                        .clone()
+                };
+                // A trapdoor faced inward lies against the outer face.
+                let paper_state: std::collections::HashMap<String, String> = [
+                    ("facing".to_string(), seg.facing.to_string()),
+                    ("open".to_string(), "true".to_string()),
+                    ("half".to_string(), "bottom".to_string()),
+                ]
+                .into_iter()
+                .collect();
                 let wood_id = palette
                     .get_material(MaterialRole::PrimaryWood)
                     .expect("No primary wood material")
@@ -186,14 +203,14 @@ impl WallInfill {
                         let y = seg.base_y + ry as i32;
                         // Wood baseboard on the ground floor row + the vertical
                         // beams; white panels everywhere else.
-                        let placer = if (ry == 0 && baseboard) || is_beam { &mut wood } else { &mut white };
-                        placer.place_block(
-                            editor,
-                            Point3D::new(cell.x, y, cell.y),
-                            BlockForm::Block,
-                            None,
-                            None,
-                        ).await;
+                        let at = Point3D::new(cell.x, y, cell.y);
+                        if (ry == 0 && baseboard) || is_beam {
+                            wood.place_block(editor, at, BlockForm::Block, None, None).await;
+                        } else if paper {
+                            white.place_block(editor, at, BlockForm::Trapdoor, Some(&paper_state), None).await;
+                        } else {
+                            white.place_block(editor, at, BlockForm::Block, None, None).await;
+                        }
                     }
                 }
             }
@@ -204,20 +221,22 @@ impl WallInfill {
 /// Place wall infill blocks for all segments. Should be called BEFORE
 /// place_frame and openings so the frame and openings can overwrite.
 /// Accepts separate infill patterns for the ground floor and upper floors.
+/// Segments whose index is in `paper` fill their `TimberPanels` with paper.
 pub async fn place_wall_infill(
     ctx: &mut BuildCtx<'_>,
     wall_segs: &WallSegments,
     ground_infill: &WallInfill,
     upper_infill: &WallInfill,
+    paper: &crate::util::HashSet<usize>,
 ) {
     let editor: &Editor = &*ctx.editor;
     let data = ctx.data;
     let palette = ctx.palette;
     let rng = &mut *ctx.rng;
 
-    for seg in &wall_segs.segments {
+    for (i, seg) in wall_segs.segments.iter().enumerate() {
         let cells = segment_cells(seg);
         let infill = if seg.floor == 0 { ground_infill } else { upper_infill };
-        infill.fill_segment(editor, seg, &cells, data, palette, rng).await;
+        infill.fill_segment(editor, seg, &cells, data, palette, rng, paper.contains(&i)).await;
     }
 }

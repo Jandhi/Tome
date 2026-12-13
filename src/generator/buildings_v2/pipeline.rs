@@ -45,6 +45,11 @@ use super::walls::{
     place_wall_infill, place_windows, segment_cells, weather_house, WeatheringStats,
 };
 
+/// Percent of a Japanese house's ground-floor wall runs built as paper
+/// (shoji) rather than plaster, and of its upper-storey runs.
+const PAPER_GROUND_PCT: i32 = 60;
+const PAPER_UPPER_PCT: i32 = 15;
+
 /// Shared context threaded through every placer stage. Reborrow the fields
 /// as needed — e.g. `ctx.editor` coerces to `&Editor` where a shared ref is
 /// expected, and to `&mut Editor` where `place_foundation` needs `world_mut()`.
@@ -237,7 +242,18 @@ pub async fn build_house(
         _ => (WallInfill::StoneBase, WallInfill::Solid),
     };
     ctx.editor.start_recording();
-    place_wall_infill(&mut ctx.on(&mut seed.stream("walls.blocks")), &wall_segs, &ground_infill, &upper_infill).await;
+    // Some Japanese wall runs are paper (shoji) instead of plaster: most on
+    // the ground floor, a few above. A paper run takes no windows below.
+    let paper_segs: crate::util::HashSet<usize> = if bctx.culture == Culture::Japanese {
+        let mut rng = seed.stream("walls.paper");
+        wall_segs.segments.iter().enumerate()
+            .filter(|(_, s)| rng.percent(if s.floor == 0 { PAPER_GROUND_PCT } else { PAPER_UPPER_PCT }))
+            .map(|(i, _)| i)
+            .collect()
+    } else {
+        Default::default()
+    };
+    place_wall_infill(&mut ctx.on(&mut seed.stream("walls.blocks")), &wall_segs, &ground_infill, &upper_infill, &paper_segs).await;
     let wall_fill = ctx.editor.stop_recording();
     shell.extend(wall_fill.iter().copied());
 
@@ -323,6 +339,10 @@ pub async fn build_house(
         interior_wall_cells.insert(wall_cell);
     }
     place_windows(&mut wall_segs, &interior_wall_cells, &mut seed.stream("windows"));
+    // Paper is the window: a shoji run keeps its doors only.
+    for &i in &paper_segs {
+        wall_segs.segments[i].openings.retain(|o| !matches!(o.kind, super::walls::OpeningKind::Window(_)));
+    }
     mark_windows(&mut room_plan, &wall_segs);
     ctx.editor.start_recording();
     place_openings(&mut ctx.on(&mut seed.stream("curtains")), &wall_segs, window_fill, bctx.culture).await;
