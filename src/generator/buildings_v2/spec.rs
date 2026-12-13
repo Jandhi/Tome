@@ -31,6 +31,7 @@
 //! | `condition` | not drawn: `aged` (a town rolls it from the district's vibe, `districts::vibe`) |
 //! | `dormers`, `roof_trim` | not drawn: on for medieval, off otherwise (`Culture::roof_detail`; gable roofs only, dormers need a stair or double pitch and a long enough eave) |
 //! | `timber` | `timber` (medieval; plain elsewhere) |
+//! | `timber_details` | not drawn: on for medieval, off otherwise (`Culture::timber_details`) |
 //! | `cellar` | `cellar`: the size class's chance and a uniform theme |
 //! | `rooms` | `rooms` / `attic`: the size class's room rules |
 //! | `attic` | derived from `roof` (exactly `{ gable: double }` has one); a pin must agree |
@@ -156,6 +157,10 @@ pub struct HouseSpec {
     /// secondary roof material. Gable roofs only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roof_trim: Option<bool>,
+    /// Timber outside the wall plane: log beam ends past the corners, a slab
+    /// ledge along each floor line and corbels under a jetty (`walls::depth`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timber_details: Option<bool>,
     /// `plain`, or `{ studded|braced|decorated: { spacing: N } }`.
     #[serde(default, skip_serializing_if = "Option::is_none", with = "serde_yaml::with::singleton_map")]
     pub timber: Option<TimberPattern>,
@@ -342,6 +347,7 @@ impl HouseSpec {
             condition: Some(bctx.condition),
             dormers: Some(bctx.dormers),
             roof_trim: Some(bctx.roof_trim),
+            timber_details: Some(bctx.timber_details),
             timber: Some(house.timber_pattern),
             attic: Some(house.has_attic),
             cellar: Some(cellar),
@@ -639,6 +645,7 @@ pub fn resolve(spec: &HouseSpec, seed: HouseSeed, plot_bounds: Rect2D, data: &Lo
     bctx.condition = spec.condition.unwrap_or_default();
     if let Some(d) = spec.dormers { bctx.dormers = d; }
     if let Some(t) = spec.roof_trim { bctx.roof_trim = t; }
+    if let Some(t) = spec.timber_details { bctx.timber_details = t; }
     bctx.timber_pattern = spec.timber;
     bctx.floors = spec
         .footprint
