@@ -220,7 +220,7 @@ pub async fn build_house(
         }
     }
 
-    let has_attic = matches!(roof_style, RoofStyle::Gable(GablePitch::Double));
+    let has_attic = matches!(roof_style, RoofStyle::Gable(p) if p.geometry() == GablePitch::Double);
     let skip_ceilings = matches!(roof_style, RoofStyle::Flat);
 
     let _terrace_door_cells = if matches!(roof_style, RoofStyle::Flat) {
@@ -517,7 +517,7 @@ fn knee_rows(roof_style: RoofStyle) -> u32 {
     match roof_style {
         RoofStyle::Flat => 0,
         RoofStyle::Gable(GablePitch::Slab) | RoofStyle::Hipped(HippedPitch::Slab) => 1,
-        RoofStyle::Gable(GablePitch::Stairs | GablePitch::Double)
+        RoofStyle::Gable(GablePitch::Stairs | GablePitch::Stepped | GablePitch::Double | GablePitch::SteppedDouble)
         | RoofStyle::Hipped(HippedPitch::Stairs)
         | RoofStyle::Irimoya => 2,
     }

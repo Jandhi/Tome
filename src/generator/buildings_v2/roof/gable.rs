@@ -12,14 +12,36 @@ pub enum GablePitch {
     Slab,   // 0.5 rise per horizontal block
     Stairs, // 1.0 rise per horizontal block
     Double, // 2.0 rise per horizontal block
+    /// The stairs pitch built of full blocks: each course a step with a lit
+    /// top and a shadowed front, so a roof blend's planks and stripped wood
+    /// both show (stripped wood has no stairs form).
+    Stepped,
+    /// The steep (double) pitch built of full blocks: two-block courses.
+    SteppedDouble,
 }
 
 impl GablePitch {
     pub fn value(&self) -> f32 {
         match self {
             GablePitch::Slab => 0.5,
-            GablePitch::Stairs => 1.0,
-            GablePitch::Double => 2.0,
+            GablePitch::Stairs | GablePitch::Stepped => 1.0,
+            GablePitch::Double | GablePitch::SteppedDouble => 2.0,
+        }
+    }
+
+    /// Whether the surface is laid in full blocks (the stepped pitches).
+    pub fn is_stepped(self) -> bool {
+        matches!(self, GablePitch::Stepped | GablePitch::SteppedDouble)
+    }
+
+    /// The pitch whose geometry this one has: a stepped roof is laid out
+    /// exactly as a stairs roof (heights, eaves, gable walls, chimney,
+    /// dormers), only its surface blocks differ.
+    pub fn geometry(self) -> GablePitch {
+        match self {
+            GablePitch::Stepped => GablePitch::Stairs,
+            GablePitch::SteppedDouble => GablePitch::Double,
+            p => p,
         }
     }
 }

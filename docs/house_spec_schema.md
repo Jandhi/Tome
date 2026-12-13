@@ -25,7 +25,7 @@ what you care about and leave the rest open:
 ```yaml
 culture: medieval
 size: hall
-roof: { gable: double }
+roof: { gable: stepped_double }
 colour: purple
 cellar: { theme: wine }
 ```
@@ -67,7 +67,7 @@ fits its street. A spec too big for every lot is reported as not built; see
 | `seed` | any integer | `--houses`: from `--seed` (default 42); settlement: one per road slot |
 | `culture` | `medieval`, `desert`, `japanese` | `--culture` (default `medieval`); in a settlement, the settlement's culture |
 | `size` | `cottage`, `house`, `hall`, `manor` | any of the four; in a settlement, the road tier's sizes |
-| `roof` | `flat`, `irimoya`, `{ gable: slab \| stairs \| double }`, `{ hipped: slab \| stairs }` | from the culture's roofs, weighted by size |
+| `roof` | `flat`, `irimoya`, `{ gable: slab \| stairs \| stepped \| double \| stepped_double }`, `{ hipped: slab \| stairs }` | from the culture's roofs, weighted by size |
 | `palette` | `{ style, base, wood, stone, roof, accent }`, each optional | a style from the culture's catalog, then its material pools |
 | `colour` | a dye colour (below) | from the culture's colour pool |
 | `footprint` | list of rects `{ x, z, w, h, floors }`, core first | a shape for the size class |
@@ -82,7 +82,7 @@ fits its street. A spec too big for every lot is reported as not built; see
 | `weathering` | `none`, `light`, `heavy` | heavy |
 | `condition` | `new`, `aged`, `decrepit`, `ruin`, `burnt` | aged |
 | `dormers` | `true`, `false` | on for medieval, off otherwise |
-| `roof_trim` | `true`, `false` | on for medieval, off otherwise |
+| `roof_trim` | `true`, `false` | off |
 | `roof_gradient` | `none`, `courses`, `bands` | none |
 | `roof_weathering` | `true`, `false` | off |
 | `site` | `{ origin: [x, z], front_door }`, mostly written by the generator | where the house stood; `origin` places it in a settlement (see below) |
@@ -95,7 +95,7 @@ or palette is allowed (with a note for the roof).
 
 | Culture | Roofs | Colour pool |
 |---|---|---|
-| `medieval` | `{ gable: slab }`, `{ gable: stairs }`, `{ gable: double }` | red, blue, green, yellow, white, black, brown |
+| `medieval` | `{ gable: slab }`, `{ gable: stepped }`, `{ gable: stepped_double }` | red, blue, green, yellow, white, black, brown |
 | `japanese` | `{ hipped: slab }`, `{ hipped: stairs }`, `irimoya` | red, blue, white, black, purple, yellow, green |
 | `desert` | `flat` (square rects get domes) | white, red, green, yellow, light_blue, black |
 
@@ -122,11 +122,20 @@ Floors or wings outside these ranges build with a note.
 ```yaml
 roof: flat
 roof: irimoya              # Japanese hip-and-gable
-roof: { gable: stairs }    # pitch: slab (shallow), stairs, double (steep)
+roof: { gable: stairs }    # pitch: slab (shallow), stairs, double (steep), stepped, stepped_double
 roof: { hipped: slab }     # pitch: slab or stairs
 ```
 
-Only `{ gable: double }` is steep enough for an attic, so `attic` always
+`{ gable: stepped }` and `{ gable: stepped_double }` are the stairs and double
+roofs built of full blocks: same pitch, eaves, gable walls, chimney, dormers
+and attic, but every course a block step with a lit top and a shaded front, so
+a roof blend's planks and stripped wood both show. With `roof_trim: true` the
+outline (eaves, verges, ridge) is drawn in stairs and slabs of the trim material
+round the stepped field; a dormer's trimmed front edge stays full blocks,
+like the rest of the dormer. Medieval houses draw these instead of plain
+`stairs` and `double`, which still build when pinned (with a `note:`).
+
+Only the steep pitches (`double`, `stepped_double`) have an attic, so `attic` always
 follows the roof. Leave `attic` out unless you want to say "a roof with an
 attic, any of them": `attic: true` with `roof` open draws among the roofs that
 have one. `attic: true` with a roof that has none is an error.
@@ -295,14 +304,16 @@ one (a settlement run prints a note when that happens).
   and has no NPCs. Aged unless pinned in `--houses`;
   a town rolls it from its district's vibe (docs/plans/district_vibes.md).
 - `dormers` (on for medieval unless pinned `false`) asks for gable dormers (a plastered face with a two-high
-  window under a small pitched roof) on the eaves of `{ gable: stairs }` and
-  `{ gable: double }` roofs, front side first, up to three per eave. A request:
+  window under a small pitched roof) on the eaves of stairs, double and
+  stepped gable roofs, front side first, up to three per eave. A request:
   a slope only takes one when it is deep enough for the dormer's ridge to stay
   two rows under the main ridge (stair roofs about 11+ deep, double roofs 7+)
   and its eave is clear of wings and gable ends, so slab roofs and small
   houses build without.
 - `roof_trim: true` draws a gable roof's outline (the overhang ring and the
-  ridge, and a dormer's front edge) in the roof palette's `secondary_roof`.
+  ridge, and a dormer's front edge) in the roof palette's `secondary_roof`, as
+  stairs and slabs (on a stepped roof too, except the dormer's front edge,
+  which is full blocks there). Off by default.
   A plank trim takes the house's own planks (`primary_wood`) unless the roof
   surface is already made of them, so the eaves match the frame.
 - `roof_gradient` shades the roof lighter at the ridge and darker at the
@@ -352,7 +363,7 @@ hand-written spec can leave `site` out, or give just `origin` (and
 
 ```yaml
 size: manor
-roof: { gable: double }
+roof: { gable: stepped_double }
 site: { origin: [-9250, -3480], front_door: south }
 ```
 
@@ -379,7 +390,7 @@ Notes do not stop the build; they flag pins the generator itself would never
 make, in case they were a mistake:
 
 ```
-note: roof: irimoya is not a medieval roof ({ gable: slab }, { gable: stairs }, { gable: double }) (built as pinned)
+note: roof: irimoya is not a medieval roof ({ gable: slab }, { gable: stepped }, { gable: stepped_double }) (built as pinned)
 note: footprint[0].floors: 3, but a cottage has 1 (built as pinned)
 ```
 
@@ -402,7 +413,7 @@ culture: medieval
 size: house
 palette: { style: dark_tudor }
 colour: red
-roof: { gable: double }        # steep: has an attic, so each rooms list gets one more entry
+roof: { gable: stepped_double } # steep: has an attic, so each rooms list gets one more entry
 footprint:
 - { x: 0, z: 0, w: 9, h: 7, floors: 2 }
 - { x: 4, z: 7, w: 5, h: 5, floors: 1 }

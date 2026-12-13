@@ -130,7 +130,7 @@ async fn options() -> Json<Value> {
             }));
         }
         let roofs: &[&str] = match culture {
-            Culture::Medieval => &["gable:slab", "gable:stairs", "gable:double"],
+            Culture::Medieval => &["gable:slab", "gable:stairs", "gable:stepped", "gable:double", "gable:stepped_double"],
             Culture::Japanese => &["irimoya", "hipped:slab", "hipped:stairs"],
             Culture::Desert => &["flat"],
         };
@@ -139,7 +139,7 @@ async fn options() -> Json<Value> {
     Json(json!({
         "cultures": cultures,
         "all_palettes": palette_files(),
-        "all_roofs": ["gable:slab", "gable:stairs", "gable:double", "hipped:slab", "hipped:stairs", "irimoya", "flat"],
+        "all_roofs": ["gable:slab", "gable:stairs", "gable:stepped", "gable:double", "gable:stepped_double", "hipped:slab", "hipped:stairs", "irimoya", "flat"],
         "sizes": ["cottage", "house", "hall", "manor"],
         "weathering": ["none", "light", "heavy"],
         "conditions": ["new", "aged", "decrepit", "ruin"],
@@ -176,6 +176,8 @@ struct Picks {
     roof_gradient: Option<String>,
     #[serde(default)]
     roof_weathering: bool,
+    #[serde(default)]
+    roof_trim: bool,
 }
 
 #[derive(Serialize)]
@@ -218,6 +220,9 @@ fn spec_yaml(p: &Picks) -> anyhow::Result<String> {
     }
     if p.roof_weathering {
         put("roof_weathering", true.into());
+    }
+    if p.roof_trim {
+        put("roof_trim", true.into());
     }
     for (k, v) in [("size", &p.size), ("weathering", &p.weathering), ("condition", &p.condition), ("roof_gradient", &p.roof_gradient)] {
         if let Some(v) = set(v) {

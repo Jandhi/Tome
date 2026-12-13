@@ -66,6 +66,7 @@
   <h2>House</h2>
   <label>Roof shape</label><select id="roof_shape"></select>
   <label>Roof gradient <small>(along the roof's shade chain)</small></label><select id="roof_gradient"></select>
+  <label class="check"><input type="checkbox" id="roof_trim"> Roof trim (outline in the trim wood)</label>
   <label class="check"><input type="checkbox" id="roof_weathering"> Roof weathering (moss, worn steps)</label>
   <label>Size</label><select id="size"></select>
   <label>Weathering</label><select id="weathering"></select>
@@ -152,7 +153,8 @@ function picks() {
   const p = { culture: $("culture").value, seed: Number($("seed").value) || 0,
               style: $("style").value, roof_shape: $("roof_shape").value, size: $("size").value,
               weathering: $("weathering").value, condition: $("condition").value,
-              roof_gradient: $("roof_gradient").value, roof_weathering: $("roof_weathering").checked };
+              roof_gradient: $("roof_gradient").value, roof_weathering: $("roof_weathering").checked,
+              roof_trim: $("roof_trim").checked };
   for (const [k] of PARTS) p[k] = $("p_" + k).value;
   return p;
 }
@@ -162,6 +164,7 @@ function label(p) {
   for (const [k] of PARTS) if (p[k]) bits.push(p[k]);
   if (p.roof_shape) bits.push(p.roof_shape);
   if (p.roof_gradient && p.roof_gradient !== "none") bits.push(p.roof_gradient);
+  if (p.roof_trim) bits.push("trim");
   if (p.roof_weathering) bits.push("mossy");
   return bits.join(" · ");
 }
@@ -260,7 +263,7 @@ async function init() {
   $("culture").onchange = () => { refreshCulture(false); changed(); };
   $("style").onchange = () => { refreshPalettes(true); changed(); };
   $("all").onchange = () => refreshCulture(true);
-  for (const id of ["roof_shape", "roof_gradient", "roof_weathering", "size", "weathering", "condition", "seed"]) $(id).addEventListener("change", changed);
+  for (const id of ["roof_shape", "roof_gradient", "roof_trim", "roof_weathering", "size", "weathering", "condition", "seed"]) $(id).addEventListener("change", changed);
   for (const [k] of PARTS) $("p_" + k).addEventListener("change", () => refreshPalettes(true));
   $("reroll").onclick = () => { $("seed").value = Math.floor(Math.random() * 1e6); changed(); };
   $("go").onclick = go;

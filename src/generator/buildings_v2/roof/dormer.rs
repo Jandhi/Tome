@@ -242,12 +242,15 @@ fn is_clear(dormer: &Dormer, i: usize, rects: &[Rect2D], roof_rects: &[Rect2D], 
 /// with a row of wall above; cheek walls close the sides back to the main
 /// slope; the roof is a ridge of slabs over cheek stairs, with brackets under
 /// its overhang like the main eaves. Where the main roof had its top-of-wall
-/// row under an owned cell, it is put back.
+/// row under an owned cell, it is put back. On a `stepped` roof the dormer's
+/// roof is stepped too: full blocks, its trimmed front edge included, so the
+/// trim frames the dormer as a solid band the weight of the courses.
 pub async fn place_dormers(
     editor: &Editor,
     dormers: &[&Dormer],
     roof_y: i32,
     trim: bool,
+    stepped: bool,
     data: &LoadedData,
     palette: &Palette,
     rng: &mut RNG,
@@ -318,9 +321,16 @@ pub async fn place_dormers(
         // a cell wider, all from the overhang row back. Only the overhang row
         // takes the trim (like the main roof's gable verge): a dormer is small
         // enough that trimming its ridge and side eaves too leaves a ring.
+        // Full blocks on a stepped roof, the trimmed front edge too: a thin
+        // stair arch looks stuck onto the blocky hood.
+        let full = |_s: i32| stepped;
         for s in -1..=dormer.last_s(0) {
             let placer = if s < 0 { &mut edge } else { &mut roof };
-            placer.place_block(editor, at(dormer.cell(0, s), ridge), BlockForm::Slab, Some(&bottom_slab), None).await;
+            if full(s) {
+                placer.place_block(editor, at(dormer.cell(0, s), ridge), BlockForm::Block, None, None).await;
+            } else {
+                placer.place_block(editor, at(dormer.cell(0, s), ridge), BlockForm::Slab, Some(&bottom_slab), None).await;
+            }
         }
         for d in [-2i32, -1, 1, 2] {
             // A side eave must clear the main eave it stands over.
@@ -334,7 +344,11 @@ pub async fn place_dormers(
             let last = if d.abs() == 2 { (0..).take_while(|&s| dormer.main_h(s) < rel).last().unwrap_or(-1) } else { dormer.last_s(d) };
             for s in -1..=last {
                 let placer = if s < 0 { &mut edge } else { &mut roof };
-                placer.place_block(editor, at(dormer.cell(d, s), rel), BlockForm::Stairs, Some(&stair), None).await;
+                if full(s) {
+                    placer.place_block(editor, at(dormer.cell(d, s), rel), BlockForm::Block, None, None).await;
+                } else {
+                    placer.place_block(editor, at(dormer.cell(d, s), rel), BlockForm::Stairs, Some(&stair), None).await;
+                }
             }
             // Only the side eaves get a bracket: under the face's own
             // overhang one would stand in front of the posts and window.
