@@ -629,10 +629,7 @@ pub fn resolve(spec: &HouseSpec, seed: HouseSeed, plot_bounds: Rect2D, data: &Lo
     if let Some(e) = spec.engawa {
         bctx.engawa = e;
     }
-    bctx.jetty = spec.jetty.unwrap_or_else(|| {
-        let (jn, jd) = culture.jetty_chance();
-        jd > 0 && seed.stream("jetty").rand_i32_range(0, jd as i32) < jn as i32
-    });
+    bctx.jetty = spec.jetty.unwrap_or_else(|| culture.roll_jetty(seed));
     bctx.knee_wall = spec.knee_wall.unwrap_or(false);
     bctx.tall_top_floor = spec.tall_top_floor.unwrap_or(false);
     bctx.weathering = spec.weathering.unwrap_or_default();

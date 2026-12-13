@@ -20,12 +20,12 @@ mod test;
 use crate::util::HashSet;
 
 use crate::generator::buildings_v2::footprint::{Footprint, Plot, SizeClass, generate_footprint_biased};
-use crate::generator::buildings_v2::{BuildCtx, BuildingContext, Culture, HouseOutput, build_house};
+use crate::generator::buildings_v2::{BuildCtx, BuildingContext, Culture, HouseOutput, HouseSeed, build_house};
 use crate::generator::buildings_v2::roof::RoofStyle;
 use crate::geometry::{Point2D, Rect2D};
 
 pub use frontage::{Frontage, detect_frontages, detect_perimeter_frontages, frontage_from_roads};
-pub use walk::{SIDE_BUFFER_CELLS, rect_from_frontage, seat_footprint, synthetic_plot_bounds, walk_and_place};
+pub use walk::{SIDE_BUFFER_CELLS, rect_from_frontage, seat_footprint, street_overhang_cells, synthetic_plot_bounds, walk_and_place};
 
 /// Default size classes eligible for the frontage pass — small, townhouse-style.
 pub fn default_frontage_size_pool() -> Vec<SizeClass> {
@@ -71,7 +71,12 @@ pub async fn fill_interior(
 
         mark_footprint_used(plot, &footprint, INTERIOR_BUFFER_CELLS);
 
-        let bctx = BuildingContext::new(culture, placed_class, roof_style);
+        let mut bctx = BuildingContext::new(culture, placed_class, roof_style);
+        // Draw the house seed here (as `build_house` would) to roll the jetty
+        // on its own stream; every other decision draws as before.
+        let seed = HouseSeed::draw(ctx.rng);
+        bctx.seed = Some(seed);
+        bctx.jetty = culture.roll_jetty(seed);
         let plot_bounds = plot.bounds;
         match build_house(ctx, footprint, &bctx, plot_bounds).await {
             Ok(house) => out.push(house),

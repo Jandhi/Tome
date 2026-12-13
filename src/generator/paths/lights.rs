@@ -59,7 +59,8 @@ pub async fn place_street_lights(editor: &Editor, paths: &[Path], lantern: &Bloc
 /// `spacing` blocks: the verge cell, paired with a unit step from it back
 /// toward the road. Anchors alternate sides each interval and fall back to the
 /// other side; candidates on pavement, water, out of bounds, on a claimed cell,
-/// or within `sqrt(min_gap_sq)` of an earlier anchor are skipped.
+/// under something built at lamp height (`lamp_fits`), or within
+/// `sqrt(min_gap_sq)` of an earlier anchor are skipped.
 ///
 /// Shared by [`place_street_lights`] and the stone-lantern placer — both want
 /// "evenly spaced spots just off the kerb", differing only in spacing and what
@@ -117,9 +118,9 @@ pub(super) fn verge_anchors(
 
                 for side in [primary, -primary] {
                     let cell = curr + perp * (offset * side);
-                    if is_valid_spot(editor, cell, &paved, &placed, min_gap_sq) {
-                        // Step from the verge back toward the road.
-                        let toward_road = perp * (-side);
+                    // Step from the verge back toward the road.
+                    let toward_road = perp * (-side);
+                    if is_valid_spot(editor, cell, &paved, &placed, min_gap_sq) && lamp_fits(editor, cell, toward_road) {
                         anchors.push((cell, toward_road));
                         placed.push(cell);
                         break;
@@ -211,4 +212,14 @@ async fn place_lamp(editor: &Editor, cell: Point2D, toward_road: Point2D, lanter
     state.insert("hanging".to_string(), "true".to_string());
     let hung = Block::new(lantern.id.clone(), Some(state), None);
     editor.place_block_forced(&hung, arm + DOWN).await;
+}
+
+/// Whether a lamp at `cell` (post, arm toward the road, lantern under it)
+/// stands clear of anything built: a house's eave, ledge or jetty can reach
+/// over the verge at lamp height, and the lamp is forced in.
+fn lamp_fits(editor: &Editor, cell: Point2D, toward_road: Point2D) -> bool {
+    let Some(ground) = lamp_ground(editor, cell) else { return false };
+    let arm = Point3D::new(cell.x + toward_road.x, ground.y + POST_FENCES - 1, cell.y + toward_road.y);
+    let built = |p: Point3D| editor.current_block_id(p).is_some_and(|id| !(id.is_air() || id.is_tree() || id.is_ground_cover()));
+    !(0..POST_FENCES).map(|h| ground + UP * h).chain([arm, arm + DOWN]).any(built)
 }

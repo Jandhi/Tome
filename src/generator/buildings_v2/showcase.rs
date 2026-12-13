@@ -402,7 +402,7 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
                     colour: base_palette.primary_color,
                     roof: Some(roof_styles[i % roof_styles.len()]),
                     footprint: opts.rects.as_deref().map(rect_specs),
-                    jetty: Some(opts.jetty),
+                    jetty: opts.jetty.then_some(true),
                     knee_wall: Some(variant.knee_wall()),
                     tall_top_floor: Some(variant.tall_top()),
                     weathering: opts.weathering,

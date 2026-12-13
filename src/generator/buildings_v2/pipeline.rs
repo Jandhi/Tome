@@ -26,7 +26,7 @@ use super::footprint::{Footprint, SizeClass, find_boundaries};
 use super::foundation::place_foundation;
 use crate::generator::BuildClaim;
 use crate::generator::buildings::BuildingID;
-use super::frame::{Frame, apply_jetty, generate_frame_pinned};
+use super::frame::{Frame, apply_jetty, apply_jetty_where, generate_frame_pinned};
 use super::furnish::{decorate_rooftops, furnish_rooms};
 use super::exterior::decorate_exterior_walls;
 use super::{BuildingContext, Culture, HouseSeed};
@@ -198,7 +198,10 @@ pub async fn build_house(
     let frame = if engawa_plan.is_some() {
         frame
     } else if bctx.jetty {
-        apply_jetty(frame, &plot_bounds)
+        match &bctx.jetty_over {
+            Some(cells) => apply_jetty_where(frame, |p| cells.contains(&p)),
+            None => apply_jetty(frame, &plot_bounds),
+        }
     } else {
         frame
     };
