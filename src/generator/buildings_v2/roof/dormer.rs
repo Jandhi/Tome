@@ -243,8 +243,8 @@ fn is_clear(dormer: &Dormer, i: usize, rects: &[Rect2D], roof_rects: &[Rect2D], 
 /// slope; the roof is a ridge of slabs over cheek stairs, with brackets under
 /// its overhang like the main eaves. Where the main roof had its top-of-wall
 /// row under an owned cell, it is put back. On a `stepped` roof the dormer's
-/// roof is stepped too: full blocks, except a trimmed front edge, which keeps
-/// its stairs and slabs as the main roof's outline does.
+/// roof is stepped too: full blocks, its trimmed front edge included, so the
+/// trim frames the dormer as a solid band the weight of the courses.
 pub async fn place_dormers(
     editor: &Editor,
     dormers: &[&Dormer],
@@ -321,8 +321,9 @@ pub async fn place_dormers(
         // a cell wider, all from the overhang row back. Only the overhang row
         // takes the trim (like the main roof's gable verge): a dormer is small
         // enough that trimming its ridge and side eaves too leaves a ring.
-        // Full blocks on a stepped roof, but for a trimmed front edge.
-        let full = |s: i32| stepped && !(trim && s < 0);
+        // Full blocks on a stepped roof, the trimmed front edge too: a thin
+        // stair arch looks stuck onto the blocky hood.
+        let full = |_s: i32| stepped;
         for s in -1..=dormer.last_s(0) {
             let placer = if s < 0 { &mut edge } else { &mut roof };
             if full(s) {

@@ -131,7 +131,8 @@ roofs built of full blocks: same pitch, eaves, gable walls, chimney, dormers
 and attic, but every course a block step with a lit top and a shaded front, so
 a roof blend's planks and stripped wood both show. With `roof_trim: true` the
 outline (eaves, verges, ridge) is drawn in stairs and slabs of the trim material
-round the stepped field, and a dormer's front edge is too. Medieval houses draw these instead of plain
+round the stepped field; a dormer's trimmed front edge stays full blocks,
+like the rest of the dormer. Medieval houses draw these instead of plain
 `stairs` and `double`, which still build when pinned (with a `note:`).
 
 Only the steep pitches (`double`, `stepped_double`) have an attic, so `attic` always
@@ -311,7 +312,8 @@ one (a settlement run prints a note when that happens).
   houses build without.
 - `roof_trim: true` draws a gable roof's outline (the overhang ring and the
   ridge, and a dormer's front edge) in the roof palette's `secondary_roof`, as
-  stairs and slabs (on a stepped roof too). Off by default.
+  stairs and slabs (on a stepped roof too, except the dormer's front edge,
+  which is full blocks there). Off by default.
   A plank trim takes the house's own planks (`primary_wood`) unless the roof
   surface is already made of them, so the eaves match the frame.
 - `roof_gradient` shades the roof lighter at the ridge and darker at the
