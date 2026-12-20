@@ -56,7 +56,7 @@ fn dye(name: &str) -> Option<[u8; 3]> {
 }
 
 /// The colour of a banner block id (`red_banner`, `light_blue_wall_banner`).
-fn banner_colour(id: &str) -> Option<&str> {
+pub(super) fn banner_colour(id: &str) -> Option<&str> {
     let id = id.strip_prefix("minecraft:").unwrap_or(id);
     let c = id.strip_suffix("_wall_banner").or_else(|| id.strip_suffix("_banner"))?;
     dye(c).map(|_| c)

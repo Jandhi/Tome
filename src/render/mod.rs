@@ -21,6 +21,7 @@ pub mod lit;
 pub mod perspective;
 pub mod scene;
 pub mod shape;
+pub mod shelf;
 pub mod texel;
 pub mod topdown;
 pub mod viewer;

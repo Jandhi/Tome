@@ -576,6 +576,12 @@ pub(crate) fn block_string(block: &Block) -> String {
             kv.push(("patterns", p));
         }
     }
+    // So do a shelf's items (see `render::shelf`).
+    if crate::render::shelf::is_shelf(id) {
+        if let Some(items) = block.data.as_deref().and_then(crate::render::shelf::items_state) {
+            kv.push(("items", items));
+        }
+    }
     if !kv.is_empty() {
         kv.sort();
         let parts: Vec<String> = kv.into_iter().map(|(k, v)| format!("{k}={v}")).collect();

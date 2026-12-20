@@ -587,8 +587,19 @@ impl Assets {
         // A banner's flag shows its own design, baked on demand.
         let flag = super::banner::flag_key(id, &props).map(|k| ("flag", k));
         let mut elements = Vec::new();
-        for pick in picks {
-            self.add_model(id, &pick, flag.as_ref(), &mut elements);
+        for pick in &picks {
+            self.add_model(id, pick, flag.as_ref(), &mut elements);
+        }
+        // A shelf's items stand in it, turned with the shelf.
+        if let (true, Some(items), Some(body)) = (super::shelf::is_shelf(id), props.get("items"), picks.first()) {
+            let has = |k: &str| self.textures.contains_key(k);
+            let lookup = |r: &str| self.textures.get(strip_ns(r)).cloned();
+            let variant = mat_mul(&quarter_matrix(true, body.y / 90), &quarter_matrix(false, body.x / 90));
+            for el in super::shelf::item_elements(items, &has) {
+                if let Some(e) = build_element(id, &el, &variant, false, &lookup) {
+                    elements.push(e);
+                }
+            }
         }
         if elements.is_empty() {
             return None;
