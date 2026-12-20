@@ -377,6 +377,10 @@ pub async fn build_house(
         .and_then(|v| serde_yaml::from_str(&v).ok())
         .unwrap_or(bctx.window_details);
     let window_plants = super::walls::place_window_details(&mut ctx.on(&mut seed.stream("window_details")), &frame, &wall_segs, window_details, bctx.culture).await;
+    // Japanese posts stand a block out from the walls, tied by beams.
+    if bctx.culture == Culture::Japanese && std::env::var("TOME_NO_COLUMNS").is_err() {
+        super::walls::place_columns(&mut ctx.on(&mut seed.stream("columns")), &frame, &wall_segs).await;
+    }
     shell.extend(ctx.editor.stop_recording());
     super::walls::plant_window_boxes(ctx.editor, window_plants).await;
     // Weathering runs once the shell is complete (it needs the windows for
