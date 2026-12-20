@@ -20,8 +20,11 @@ pub enum WallInfill {
     /// Japanese: PrimaryWall (white plaster) panels over a PrimaryWood
     /// (timber) baseboard, divided by evenly spaced vertical PrimaryWood beams
     /// so the white panels read as 2–4 blocks wide. On a paper run (see
-    /// [`place_wall_infill`]) each panel cell is a birch trapdoor flush with
-    /// the outer face instead: a shoji wall.
+    /// [`place_wall_infill`]) each panel cell is a shelf of the frame's wood holding
+    /// three white banners (none on the bottom row), open to the outside and standing a block out
+    /// from the wall line, backed in the wall line by a second one open to
+    /// the inside, post to post and floor to
+    /// ceiling, with no beams or baseboard: a shoji wall.
     TimberPanels,
 }
 
@@ -155,24 +158,28 @@ impl WallInfill {
                 }
             }
             WallInfill::TimberPanels => {
-                // Paper is birch whatever the palette: its pale panes read
-                // as paper.
+                // Paper panels are shelves of the frame's wood (dark oak
+                // when that wood has no shelf), full of white banners.
                 let white_id = if paper {
-                    crate::generator::materials::MaterialId::new("birch_planks".to_string())
+                    palette
+                        .get_material(MaterialRole::PrimaryWood)
+                        .filter(|id| data.materials.get(*id).is_some_and(|m| m.has_form(&BlockForm::Shelf)))
+                        .cloned()
+                        .unwrap_or_else(|| crate::generator::materials::MaterialId::new("dark_oak_planks".to_string()))
                 } else {
                     palette
                         .get_material(MaterialRole::PrimaryWall)
                         .expect("No primary wall material")
                         .clone()
                 };
-                // A trapdoor faced inward lies against the outer face.
-                let paper_state: std::collections::HashMap<String, String> = [
-                    ("facing".to_string(), seg.facing.to_string()),
-                    ("open".to_string(), "true".to_string()),
-                    ("half".to_string(), "bottom".to_string()),
-                ]
-                .into_iter()
-                .collect();
+                // A paper panel is a shelf open to the outside with
+                // three white banners standing in it: dark lattice, white
+                // panes.
+                let paper_state: std::collections::HashMap<String, String> =
+                    [("facing".to_string(), (-seg.facing).to_string())].into_iter().collect();
+                let inner_state: std::collections::HashMap<String, String> =
+                    [("facing".to_string(), seg.facing.to_string())].into_iter().collect();
+                let paper_items = "{Items:[{Slot:0b,id:\"minecraft:white_banner\",Count:1b},{Slot:1b,id:\"minecraft:white_banner\",Count:1b},{Slot:2b,id:\"minecraft:white_banner\",Count:1b}]}".to_string();
                 let wood_id = palette
                     .get_material(MaterialRole::PrimaryWood)
                     .expect("No primary wood material")
@@ -188,11 +195,13 @@ impl WallInfill {
                     wood_id,
                 );
 
+                // Paper spans post to post: no beams breaking it up.
                 let beams: crate::util::HashSet<usize> =
-                    beam_indices(cells.len()).into_iter().collect();
-                // Wood baseboard only on the ground floor; upper floors get beams
-                // over white with no timber sill.
-                let baseboard = seg.floor == 0;
+                    if paper { Default::default() } else { beam_indices(cells.len()).into_iter().collect() };
+                // Wood baseboard only on plaster on the ground floor; upper
+                // floors get beams over white with no timber sill, and paper
+                // runs go all the way down to the floor.
+                let baseboard = seg.floor == 0 && !paper;
 
                 for (idx, cell) in cells.iter().enumerate() {
                     let is_beam = beams.contains(&idx);
@@ -207,7 +216,20 @@ impl WallInfill {
                         if (ry == 0 && baseboard) || is_beam {
                             wood.place_block(editor, at, BlockForm::Block, None, None).await;
                         } else if paper {
-                            white.place_block(editor, at, BlockForm::Trapdoor, Some(&paper_state), None).await;
+                            // The bottom row is bare wood, a kickboard: no
+                            // banners in its shelves.
+                            let items = (ry > 0).then_some(&paper_items);
+                            // Standing a block out from the wall line, in
+                            // front of the posts.
+                            // Not in front of the corner posts at the ends.
+                            if idx > 0 && idx + 1 < cells.len() {
+                                let out: Point2D = (-seg.facing).into();
+                                let front = Point3D::new(cell.x + out.x, y, cell.y + out.y);
+                                white.place_block(editor, front, BlockForm::Shelf, Some(&paper_state), items).await;
+                            }
+                            // Behind it, in the wall line, a second shelf
+                            // facing in: paper seen from inside too.
+                            white.place_block(editor, at, BlockForm::Shelf, Some(&inner_state), items).await;
                         } else {
                             white.place_block(editor, at, BlockForm::Block, None, None).await;
                         }
@@ -221,22 +243,21 @@ impl WallInfill {
 /// Place wall infill blocks for all segments. Should be called BEFORE
 /// place_frame and openings so the frame and openings can overwrite.
 /// Accepts separate infill patterns for the ground floor and upper floors.
-/// Segments whose index is in `paper` fill their `TimberPanels` with paper.
+/// Paper segments ([`WallSegment::paper`]) fill their `TimberPanels` with paper.
 pub async fn place_wall_infill(
     ctx: &mut BuildCtx<'_>,
     wall_segs: &WallSegments,
     ground_infill: &WallInfill,
     upper_infill: &WallInfill,
-    paper: &crate::util::HashSet<usize>,
 ) {
     let editor: &Editor = &*ctx.editor;
     let data = ctx.data;
     let palette = ctx.palette;
     let rng = &mut *ctx.rng;
 
-    for (i, seg) in wall_segs.segments.iter().enumerate() {
+    for seg in &wall_segs.segments {
         let cells = segment_cells(seg);
         let infill = if seg.floor == 0 { ground_infill } else { upper_infill };
-        infill.fill_segment(editor, seg, &cells, data, palette, rng, paper.contains(&i)).await;
+        infill.fill_segment(editor, seg, &cells, data, palette, rng, seg.paper).await;
     }
 }

@@ -75,6 +75,10 @@ pub async fn place_family_banner(
     let Some((seg, opening)) = wall_segs.doors().find(|(s, _)| s.floor == 0) else {
         return;
     };
+    // Nothing hangs on a paper wall.
+    if seg.paper {
+        return;
+    }
     let cells = segment_cells(seg);
     // `seg.facing` is the INWARD normal; the street side is its negation.
     let out: Point2D = (-seg.facing).into();

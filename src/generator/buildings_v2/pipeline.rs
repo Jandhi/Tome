@@ -36,7 +36,7 @@ use super::roof::{place_roof, place_roof_ladder, RoofDetail};
 use super::floors::place_room_floors;
 use super::rooms::{
     RoomPlan, assign_attic_types, assign_room_floors, build_rooms,
-    check_block_invariants, check_building_invariants, mark_gable_doorways, mark_windows,
+    check_block_invariants, check_building_invariants, mark_gable_doorways, mark_paper_walls, mark_windows,
     place_attic_ladders,
 };
 use super::walls::{
@@ -49,6 +49,8 @@ use super::walls::{
 /// (shoji) rather than plaster, and of its upper-storey runs.
 const PAPER_GROUND_PCT: i32 = 60;
 const PAPER_UPPER_PCT: i32 = 15;
+/// Percent of ground-floor paper runs with one panel slid open.
+const SLID_OPEN_PCT: i32 = 35;
 
 /// Shared context threaded through every placer stage. Reborrow the fields
 /// as needed — e.g. `ctx.editor` coerces to `&Editor` where a shared ref is
@@ -234,6 +236,36 @@ pub async fn build_house(
         Vec::new()
     };
 
+    // Some Japanese wall runs are paper (shoji) instead of plaster: most on
+    // the ground floor, a few above. A paper run has no doors or windows: its
+    // doors become panels slid open (a gap where the door was), and some
+    // other ground-floor runs have a panel slid open too. Decided here, before
+    // the stairs, so they keep clear of the gaps like any door.
+    if bctx.culture == Culture::Japanese {
+        let mut rng = seed.stream("walls.paper");
+        for seg in wall_segs.segments.iter_mut() {
+            seg.paper = rng.percent(if seg.floor == 0 { PAPER_GROUND_PCT } else { PAPER_UPPER_PCT });
+        }
+        for seg in wall_segs.segments.iter_mut().filter(|s| s.paper) {
+            // A slid panel opens the whole storey, floor to ceiling.
+            let storey = seg.height;
+            let mut has_door = false;
+            for o in seg.openings.iter_mut() {
+                if let super::walls::OpeningKind::Door(style) = &mut o.kind {
+                    *style = super::walls::DoorStyle::Sliding;
+                    o.y_offset = 0;
+                    o.height = storey;
+                    has_door = true;
+                }
+            }
+            if !has_door && seg.floor == 0 && rng.percent(SLID_OPEN_PCT) {
+                if let Some(gap) = super::walls::slid_open_panel(seg, &mut rng) {
+                    seg.openings.push(gap);
+                }
+            }
+        }
+    }
+
     let floor_plan = place_floors(&mut ctx.on(&mut seed.stream("floors.blocks")), seed, &frame, &wall_segs, has_attic, skip_ceilings).await;
     // Japanese walls are white shoji panels over a timber baseboard, divided by
     // vertical wood beams; other cultures keep the stone-base / solid fill.
@@ -242,18 +274,7 @@ pub async fn build_house(
         _ => (WallInfill::StoneBase, WallInfill::Solid),
     };
     ctx.editor.start_recording();
-    // Some Japanese wall runs are paper (shoji) instead of plaster: most on
-    // the ground floor, a few above. A paper run takes no windows below.
-    let paper_segs: crate::util::HashSet<usize> = if bctx.culture == Culture::Japanese {
-        let mut rng = seed.stream("walls.paper");
-        wall_segs.segments.iter().enumerate()
-            .filter(|(_, s)| rng.percent(if s.floor == 0 { PAPER_GROUND_PCT } else { PAPER_UPPER_PCT }))
-            .map(|(i, _)| i)
-            .collect()
-    } else {
-        Default::default()
-    };
-    place_wall_infill(&mut ctx.on(&mut seed.stream("walls.blocks")), &wall_segs, &ground_infill, &upper_infill, &paper_segs).await;
+    place_wall_infill(&mut ctx.on(&mut seed.stream("walls.blocks")), &wall_segs, &ground_infill, &upper_infill).await;
     let wall_fill = ctx.editor.stop_recording();
     shell.extend(wall_fill.iter().copied());
 
@@ -340,10 +361,11 @@ pub async fn build_house(
     }
     place_windows(&mut wall_segs, &interior_wall_cells, &mut seed.stream("windows"));
     // Paper is the window: a shoji run keeps its doors only.
-    for &i in &paper_segs {
-        wall_segs.segments[i].openings.retain(|o| !matches!(o.kind, super::walls::OpeningKind::Window(_)));
+    for seg in wall_segs.segments.iter_mut().filter(|s| s.paper) {
+        seg.openings.retain(|o| !matches!(o.kind, super::walls::OpeningKind::Window(_)));
     }
     mark_windows(&mut room_plan, &wall_segs);
+    mark_paper_walls(&mut room_plan, &wall_segs);
     ctx.editor.start_recording();
     place_openings(&mut ctx.on(&mut seed.stream("curtains")), &wall_segs, window_fill, bctx.culture).await;
     // Shutters, sills, flower boxes and hoods outside the windows: shell, so

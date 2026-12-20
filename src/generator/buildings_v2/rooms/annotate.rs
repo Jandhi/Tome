@@ -25,6 +25,26 @@ pub fn mark_gable_doorways(room_plan: &mut RoomPlan, doorways: &[Point2D]) {
     }
 }
 
+/// Mark the walls of paper (shoji) runs in room constraint maps as walls
+/// nothing may hang on. Call after the openings are final.
+pub fn mark_paper_walls(room_plan: &mut RoomPlan, wall_segs: &WallSegments) {
+    for room in &mut room_plan.rooms {
+        let interior = room.interior;
+        if interior.size.x <= 0 || interior.size.y <= 0 { continue; }
+        for seg in wall_segs.segments.iter().filter(|s| s.paper && s.floor == room.floor) {
+            // The wall lies outward of the cells beside it.
+            let wall_dir = -seg.facing;
+            for cell in walls::segment_cells(seg) {
+                if !room.rect.on_edge(cell) { continue; }
+                let ic = nearest_interior_cell(cell, &interior);
+                if interior.contains(ic) {
+                    room.constraints.no_hang.insert(((ic.x, ic.y), wall_dir));
+                }
+            }
+        }
+    }
+}
+
 /// Mark window cells in room constraint maps.
 /// Call after `place_windows` so windows are in the wall segments.
 pub fn mark_windows(room_plan: &mut RoomPlan, wall_segs: &WallSegments) {

@@ -38,6 +38,9 @@ pub struct WallSegment {
     pub length: i32,
     /// Openings cut into this segment
     pub openings: Vec<Opening>,
+    /// A paper (shoji) run: paper panels instead of a solid wall, so nothing
+    /// may hang on it, inside or out. Set by the pipeline (Japanese houses).
+    pub paper: bool,
 }
 
 /// An opening (door or window) in a wall segment.
@@ -65,6 +68,8 @@ pub enum DoorStyle {
     Single,  // 1 wide, 2 tall
     Double,  // 2 wide, 2 tall
     Archway, // 2-3 wide, 3 tall
+    /// A shoji panel slid open in a paper wall: a gap, no door block.
+    Sliding,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -194,6 +199,7 @@ pub fn build_segments(frame: &Frame) -> WallSegments {
                 knee: if floor + 1 == frame.max_floors() { frame.knee() } else { 0 },
                 length,
                 openings: Vec::new(),
+                paper: false,
             });
         }
     }

@@ -59,6 +59,26 @@ fn segment_midpoint(seg: &super::segments::WallSegment) -> Point2D {
     )
 }
 
+/// A shoji panel slid open in a ground-floor paper run: a doorway gap two
+/// wide (one on a short run) and floor to ceiling, kept a cell clear of the corners
+/// and of every other opening. `None` when the run has no room.
+pub fn slid_open_panel(seg: &super::segments::WallSegment, rng: &mut RNG) -> Option<Opening> {
+    let len = seg.length.max(0) as u32;
+    let width = if len >= 7 { 2 } else { 1 };
+    if len < width + 4 {
+        return None;
+    }
+    let clear = |offset: u32| {
+        seg.openings.iter().all(|o| offset + width + 1 <= o.offset || offset >= o.offset + o.width + 1)
+    };
+    let spots: Vec<u32> = (2..=len - 2 - width).filter(|&o| clear(o)).collect();
+    if spots.is_empty() {
+        return None;
+    }
+    let offset = spots[rng.rand_i32_range(0, spots.len() as i32) as usize];
+    Some(Opening { kind: OpeningKind::Door(DoorStyle::Sliding), offset, width, height: seg.height, y_offset: 0 })
+}
+
 /// Place doors on ground-floor segments. Picks the segment closest to the plot
 /// edge (likely road-facing). For large buildings, adds a second door on the
 /// opposite side. Returns the side the front (primary) door faces out of, or
@@ -72,7 +92,7 @@ pub fn place_doors(wall_segs: &mut WallSegments, plot_bounds: &Rect2D, footprint
     let door_width = match door_style {
         DoorStyle::Single => 1,
         DoorStyle::Double => 2,
-        DoorStyle::Archway => 2,
+        DoorStyle::Archway | DoorStyle::Sliding => 2,
     };
     let min_segment_len = door_width as i32 + 4; // 2 blocks margin each side
 
@@ -379,6 +399,8 @@ pub async fn place_openings(
 
         for opening in &seg.openings {
             match &opening.kind {
+                // A slid-open shoji is just the gap the infill left.
+                OpeningKind::Door(DoorStyle::Sliding) => {}
                 OpeningKind::Door(_style) => {
                     let facing_str = seg.facing.to_string();
                     // Desert doorways: about half hang a banner curtain over an

@@ -2296,3 +2296,44 @@ async fn build_furniture_gallery() {
     editor.flush_buffer().await;
     println!("Done — furniture gallery: {} items in a {}-wide grid", names.len(), COLS);
 }
+
+// ---------------------------------------------------------------------------
+// paper walls: nothing hangs on them
+// ---------------------------------------------------------------------------
+
+/// A wall item with a block at `y` above the floor (1 = hung, like a
+/// display shelf; 0 = standing on the floor against the wall).
+fn wall_item(y: i32) -> Furniture {
+    Furniture {
+        blocks: vec![FurnitureBlock {
+            block: "minecraft:oak_shelf[facing=south]".into(),
+            offset: [0, y, 0],
+            layer: BlockLayer::Ground, swap: PaletteSwap::None, walkable: y > 0, place: true, loot: None,
+        }],
+        constraints: vec![
+            FurnitureConstraint { offset: [0, 0], constraint: CellConstraint::Wall, facing: FacingMode::None },
+        ],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn hung_items_keep_off_paper_walls() {
+    let interior = Rect2D::from_points(Point2D::new(1, 1), Point2D::new(1, 1));
+    let mut cm = open_constraints(&interior);
+    for dir in [Cardinal::North, Cardinal::East, Cardinal::South, Cardinal::West] {
+        if dir != Cardinal::East { cm.no_hang.insert(((1, 1), dir)); }
+    }
+    let shelf = wall_item(1);
+    let fits: Vec<Cardinal> = wall_slots(&interior).iter()
+        .filter(|s| try_place_at_wall_slot(&shelf, s, &interior, &mut cm.clone(), 64, None).is_some())
+        .map(|s| s.wall_dir)
+        .collect();
+    assert_eq!(fits, vec![Cardinal::East], "a hung shelf only goes on the one solid wall");
+
+    // Floor furniture may still stand against paper.
+    cm.no_hang.insert(((1, 1), Cardinal::East));
+    let standing = wall_item(0);
+    assert!(wall_slots(&interior).iter()
+        .any(|s| try_place_at_wall_slot(&standing, s, &interior, &mut cm.clone(), 64, None).is_some()));
+}

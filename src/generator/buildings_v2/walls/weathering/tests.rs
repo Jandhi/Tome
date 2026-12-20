@@ -18,6 +18,7 @@ fn wall(len: i32, window_width: u32) -> (WallSegments, Vec<Point3D>) {
         knee: 0,
         length: len,
         openings: vec![window],
+        paper: false,
     };
     let shell = (0..len)
         .flat_map(|x| (0..4).map(move |r| (x, r)))

@@ -1,7 +1,7 @@
 use crate::util::HashSet;
 
 use crate::generator::population::{Occupant, SceneKind, SlotRole};
-use crate::geometry::Rect2D;
+use crate::geometry::{Cardinal, Rect2D};
 
 /// State of a cell in a room's interior.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +33,10 @@ pub struct ConstraintMap {
     /// [`CellState`] (a stair landing is `UnblockedReachable`, indistinguishable
     /// from a door entrance otherwise). See [`Self::is_stair`].
     pub stairs: HashSet<(i32, i32)>,
+    /// `(cell, wall direction)` pairs where the wall beside a cell is paper
+    /// (a shoji run): nothing may hang there. Floor furniture may still
+    /// stand against it. See `rooms::mark_paper_walls`.
+    pub no_hang: HashSet<((i32, i32), Cardinal)>,
 }
 
 impl ConstraintMap {
@@ -45,6 +49,7 @@ impl ConstraintMap {
             ground: vec![vec![CellState::Empty; h]; w],
             ceiling: vec![vec![false; h]; w],
             stairs: HashSet::default(),
+            no_hang: HashSet::default(),
         }
     }
 

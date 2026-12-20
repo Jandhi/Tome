@@ -329,6 +329,8 @@ pub(super) fn try_place_at_wall_slot(
                 if has_floor_block_at(item, pc.offset) {
                     new_blocked.push(cell);
                 } else {
+                    // Hung on the wall (no floor block): not on paper.
+                    if constraints.no_hang.contains(&(cell, slot.wall_dir)) { return Option::None; }
                     new_empty_reachable.push(cell);
                 }
             }
