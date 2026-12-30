@@ -212,7 +212,8 @@ pub fn build_hull_model(
     HullModel { length, depth, shape, max_beam, top_half, cells, bevel, interior }
 }
 
-/// Place the hull shell cells as full blocks (from the `Hull` palette role) and,
+/// Place the hull shell cells as full blocks (`LowerHull` below the waterline, then
+/// [`ShipPart::waterline`]) and,
 /// when on water, clear the hollow interior to air so the hull stays dry.
 pub async fn place_hull(
     ctx: &mut ShipCtx<'_>,
@@ -221,17 +222,17 @@ pub async fn place_hull(
     ship_palette: &ShipPalette,
     on_water: bool,
 ) {
-    let role = ship_palette.role(ShipPart::Hull);
-    let material = ctx
-        .palette
-        .get_material(role)
-        .unwrap_or_else(|| panic!("ship palette role {role:?} missing from base palette"))
-        .clone();
+    let lower_mat = ship_palette.material(ctx.palette, ShipPart::LowerHull);
+    let top_mat = ship_palette.material(ctx.palette, ShipPart::waterline(model.length));
 
-    let mut placer_rng = ctx.rng.derive();
-    let mut placer = MaterialPlacer::new(Placer::new(&ctx.data.materials, &mut placer_rng), material);
+    // One draw from the ship's stream however many woods there are, so woods never change shapes.
+    let mut lower_rng = ctx.rng.derive();
+    let mut top_rng = lower_rng.derive();
+    let mut lower = MaterialPlacer::new(Placer::new(&ctx.data.materials, &mut lower_rng), lower_mat);
+    let mut top = MaterialPlacer::new(Placer::new(&ctx.data.materials, &mut top_rng), top_mat);
 
     for &cell in &model.cells {
+        let placer = if cell.y < model.depth { &mut lower } else { &mut top };
         placer
             .place_block(ctx.editor, placement.to_world(cell), BlockForm::Block, None, None)
             .await;
@@ -246,7 +247,7 @@ pub async fn place_hull(
         if on_water {
             state.insert("waterlogged".to_string(), "true".to_string());
         }
-        placer
+        lower
             .place_block(ctx.editor, placement.to_world(b.local), BlockForm::Stairs, Some(&state), None)
             .await;
     }

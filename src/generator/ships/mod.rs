@@ -253,7 +253,7 @@ pub async fn build_ship(
     spec: &ShipSpec,
     anchor: Point2D,
 ) -> ShipOutput {
-    let ship_palette = ShipPalette::ship_oak_default();
+    let ship_palette = ShipPalette::default_roles();
 
     // 1. Keel model — pure geometry in the local frame.
     let keel = keel::build_keel_model(spec.length);

@@ -1,0 +1,12 @@
+{
+  "id" : "ship_jungle",
+
+  "primary_wood" : "jungle_planks",
+  "secondary_wood" : "birch_planks",
+  "accent" : "spruce_planks",
+  "ground_floor" : "birch_planks",
+  "wood_pillar" : "jungle_log",
+
+  "primary_color" : "brown",
+  "secondary_color" : "white"
+}

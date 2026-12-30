@@ -1,0 +1,11 @@
+# Ship woods by culture. Each ship rolls one palette from its town's culture.
+# The palettes are in data/palettes/ships/; which part of a ship takes which role:
+#   primary_wood    hull sides and topsides
+#   secondary_wood  trim: railing, rudder, yards and bowsprit, ledges, waterline band, hatch lids
+#   accent          keel and hull below the waterline
+#   ground_floor    decks, hold floors and cabin walls
+#   wood_pillar     masts (a log)
+palettes:
+  medieval: [ship_oak, ship_oak_spruce, ship_spruce]
+  desert: [ship_acacia, ship_jungle, ship_birch]
+  japanese: [ship_dark_mangrove, ship_spruce_mangrove]

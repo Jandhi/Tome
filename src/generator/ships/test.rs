@@ -1209,6 +1209,7 @@ async fn scatter_ships_offline() {
     use crate::editor::World;
     use crate::generator::data::LoadedData;
     use crate::generator::districts::{District, DistrictID, ParcelType};
+    use crate::generator::buildings_v2::Culture;
     use crate::generator::ships::fleet::scatter_ships;
     use crate::generator::ships::keel::keel_depth;
     use crate::generator::BuildClaim;
@@ -1233,7 +1234,7 @@ async fn scatter_ships_offline() {
     let mut editor = world.get_offline_editor();
     let data = LoadedData::load().expect("data");
 
-    let (n, _crew) = scatter_ships(&mut editor, &data, Seed(7)).await;
+    let (n, _crew) = scatter_ships(&mut editor, &data, Culture::Medieval, Seed(7)).await;
     assert!(n > 0, "expected ships scattered onto the water district");
 
     // Every cell claimed for a ship must be water; the deepest keel we could place needs
@@ -1522,7 +1523,7 @@ async fn scatter_ships_live() {
         .count();
     println!("Found {water_districts} water district(s)");
 
-    let (n, crew) = scatter_ships(&mut editor, &data, seed).await;
+    let (n, crew) = scatter_ships(&mut editor, &data, Culture::Medieval, seed).await;
     println!("Scattered {n} ship(s) across {water_districts} water district(s)");
 
     // Crew the ships: staff the captain/sailor anchor scenes from a roster, exactly as the
@@ -1542,4 +1543,47 @@ async fn scatter_ships_live() {
     }
 
     editor.flush_buffer().await;
+}
+
+/// Every culture has its palettes, and each names every wood a ship needs in the shapes the
+/// ship builder places (a missing form would silently leave a hole).
+#[test]
+fn culture_palettes_are_complete() {
+    use crate::generator::buildings_v2::Culture;
+    use crate::generator::data::LoadedData;
+    use crate::generator::materials::MaterialRole;
+    use crate::generator::ships::fleet::ship_palettes;
+    use crate::minecraft::BlockForm;
+
+    let data = LoadedData::load().expect("load data");
+    for (culture, count) in [(Culture::Medieval, 3), (Culture::Desert, 3), (Culture::Japanese, 2)] {
+        let palettes = ship_palettes(&data, culture);
+        assert_eq!(palettes.len(), count, "{culture:?}");
+        for palette in &palettes {
+            // Palette roles used by ships must be set, not fall back to another part's wood.
+            for role in [
+                MaterialRole::PrimaryWood,
+                MaterialRole::SecondaryWood,
+                MaterialRole::Accent,
+                MaterialRole::GroundFloor,
+                MaterialRole::WoodPillar,
+            ] {
+                let id = palette.materials.get(&role).unwrap_or_else(|| panic!("{:?} lacks {role:?}", palette.id));
+                assert!(data.materials.contains_key(id), "{:?}: unknown material {id:?}", palette.id);
+            }
+            for form in [BlockForm::Fence, BlockForm::Trapdoor, BlockForm::Stairs, BlockForm::Slab] {
+                let trim = &data.materials[palette.get_material(MaterialRole::SecondaryWood).unwrap()];
+                assert!(trim.has_form(&form), "{:?}: trim has no {form:?}", palette.id);
+            }
+        }
+    }
+}
+
+/// Small ships show only one course of hull above the water, so it stays the main wood.
+#[test]
+fn waterline_band_only_under_topsides() {
+    use crate::generator::ships::palette::ShipPart;
+    assert_eq!(ShipPart::waterline(14), ShipPart::Hull);
+    assert_eq!(ShipPart::waterline(20), ShipPart::Hull);
+    assert_eq!(ShipPart::waterline(32), ShipPart::Trim);
 }

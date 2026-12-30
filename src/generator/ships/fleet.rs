@@ -19,7 +19,8 @@ use crate::editor::{Editor, World};
 use crate::generator::BuildClaim;
 use crate::generator::data::LoadedData;
 use crate::generator::districts::{DistrictID, ParcelType};
-use crate::generator::materials::{Palette, PaletteId};
+use crate::generator::buildings_v2::Culture;
+use crate::generator::materials::Palette;
 use crate::generator::population::AnchorScene;
 use crate::geometry::{Cardinal, Point2D};
 use crate::noise::{Seed, RNG};
@@ -54,14 +55,10 @@ fn size_cap_for_body(world: &World, district_id: usize) -> i32 {
     }
 }
 
-/// The wood palettes a ship can be built from ([`SHIP_PALETTES`]) — one is rolled per ship
-/// for variety. The loader skips malformed/absent JSON *silently* (the load still succeeds),
-/// so a requested id can be missing: only the palettes that actually loaded are returned.
-pub fn ship_palettes(data: &LoadedData) -> Vec<Palette> {
-    SHIP_PALETTES
-        .iter()
-        .filter_map(|id| data.palettes.get(&PaletteId::from(*id)).cloned())
-        .collect()
+/// The wood palettes a ship of `culture` can be built from (`data/ships.yaml`) — one is
+/// rolled per ship for variety.
+pub fn ship_palettes(data: &LoadedData, culture: Culture) -> Vec<Palette> {
+    data.ship_woods.palettes(culture).iter().filter_map(|id| data.palettes.get(id).cloned()).collect()
 }
 
 /// Roll one ship's looks: its wood (one palette per vessel), hull shape and sails.
@@ -81,7 +78,8 @@ pub fn roll_ship<'a>(
     (palette, spec)
 }
 
-/// Scatter ships onto every sufficiently large Water district in the build area.
+/// Scatter ships onto every sufficiently large Water district in the build area, in the woods
+/// of `culture`.
 ///
 /// Deterministic for a given `seed`, independent of the town RNG stream. Returns the number
 /// of ships placed **and** the crew [`AnchorScene`]s for the afloat ones (a captain at the
@@ -90,6 +88,7 @@ pub fn roll_ship<'a>(
 pub async fn scatter_ships(
     editor: &mut Editor,
     data: &LoadedData,
+    culture: Culture,
     seed: Seed,
 ) -> (usize, Vec<AnchorScene>) {
     // ── Plan inputs (owned, so no World borrow is held across build_ship) ──────
@@ -126,9 +125,9 @@ pub async fn scatter_ships(
     // Bail gracefully if no ship palette loaded. This is the **last** pass in
     // `generate_settlement`, so a panic here would throw away a fully-generated settlement
     // (and skip its final flush).
-    let palettes = ship_palettes(data);
+    let palettes = ship_palettes(data, culture);
     if palettes.is_empty() {
-        log::warn!("no ship palettes loaded ({:?}); skipping ship placement", SHIP_PALETTES);
+        log::warn!("no ship palettes for {culture:?}; skipping ship placement");
         return (0, Vec::new());
     }
 

@@ -1,0 +1,12 @@
+{
+  "id" : "ship_birch",
+
+  "primary_wood" : "birch_planks",
+  "secondary_wood" : "acacia_planks",
+  "accent" : "jungle_planks",
+  "ground_floor" : "birch_planks",
+  "wood_pillar" : "acacia_log",
+
+  "primary_color" : "brown",
+  "secondary_color" : "white"
+}

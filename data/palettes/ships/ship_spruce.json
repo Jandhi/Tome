@@ -3,8 +3,9 @@
 
   "primary_wood" : "spruce_planks",
   "secondary_wood" : "dark_oak_planks",
-  "wood_pillar" : "spruce_log",
+  "accent" : "dark_oak_planks",
   "ground_floor" : "oak_planks",
+  "wood_pillar" : "spruce_log",
 
   "primary_color" : "brown",
   "secondary_color" : "white"

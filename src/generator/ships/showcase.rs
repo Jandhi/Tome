@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::editor::World;
+use crate::generator::buildings_v2::Culture;
 use crate::generator::data::LoadedData;
 use crate::geometry::{Cardinal, Point2D, Point3D, Rect3D};
 use crate::noise::{Seed, RNG};
@@ -92,6 +93,7 @@ impl ShipSize {
 
 #[derive(Debug, Clone)]
 pub struct ShowcaseOptions {
+    pub culture: Culture,
     pub size: ShipSize,
     pub seed: i64,
     pub count: usize,
@@ -135,10 +137,10 @@ fn cell_size(length: i32) -> Point2D {
 
 /// Build the ships offline. Ship `i` draws from its own stream of the seed, so it gets the
 /// same wood, hull shape and sails whatever the size or count.
-pub async fn build_fleet(size: ShipSize, seed: i64, count: usize) -> anyhow::Result<Fleet> {
+pub async fn build_fleet(culture: Culture, size: ShipSize, seed: i64, count: usize) -> anyhow::Result<Fleet> {
     let data = LoadedData::load()?;
-    let palettes = fleet::ship_palettes(&data);
-    anyhow::ensure!(!palettes.is_empty(), "no ship palettes loaded (data/palettes/ships/)");
+    let palettes = fleet::ship_palettes(&data, culture);
+    anyhow::ensure!(!palettes.is_empty(), "no ship palettes for {culture:?} (data/ships.yaml)");
 
     let lengths = size.lengths();
     let longest = *lengths.last().expect("every size covers at least one length");
@@ -199,14 +201,15 @@ pub async fn build_fleet(size: ShipSize, seed: i64, count: usize) -> anyhow::Res
 
 /// Build the ships, render each one and the whole grid, and return the output directory.
 pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
-    let mut dir_name = format!("{}-{}", opts.size.tag(), opts.seed);
+    let culture = format!("{:?}", opts.culture).to_lowercase();
+    let mut dir_name = format!("{culture}-{}-{}", opts.size.tag(), opts.seed);
     if let Some(l) = &opts.lighting {
         dir_name.push_str(&format!("-{}", l.tag()));
     }
     let out_dir = PathBuf::from("output/ships").join(&dir_name);
     std::fs::create_dir_all(&out_dir)?;
 
-    let mut fleet = build_fleet(opts.size, opts.seed, opts.count).await?;
+    let mut fleet = build_fleet(opts.culture, opts.size, opts.seed, opts.count).await?;
     let scene = &mut fleet.scene;
     scene.meta.insert("seed".into(), opts.seed.to_string());
     scene.meta.insert("source".into(), "ships".into());
@@ -258,7 +261,7 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
         }));
     }
     if opts.out.has(Artifact::Metrics) {
-        let summary = serde_json::json!({ "seed": opts.seed, "size": opts.size.tag(), "ships": records });
+        let summary = serde_json::json!({ "culture": culture, "seed": opts.seed, "size": opts.size.tag(), "ships": records });
         std::fs::write(out_dir.join("ships.json"), serde_json::to_string_pretty(&summary)?)?;
     }
     println!("{} ships built; output in {}", fleet.ships.len(), out_dir.display());
