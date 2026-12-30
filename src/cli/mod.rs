@@ -1,5 +1,5 @@
 //! Command-line modes behind `main`'s flags: live and offline generation, scene
-//! rendering, the HTML viewer, scene diffs and the house showcase.
+//! rendering, the HTML viewer, scene diffs and the house and ship showcases.
 
 pub mod compare;
 pub mod houses;
@@ -7,6 +7,7 @@ pub mod live;
 pub mod offline;
 pub mod ramps;
 pub mod render;
+pub mod ships;
 pub mod view;
 
 use crate::editor::Editor;

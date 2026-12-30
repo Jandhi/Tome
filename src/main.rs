@@ -113,7 +113,14 @@ async fn main() {
     // before anything is generated so a typo fails at once.
     use crate::outputs::Outputs;
     let houses = args.iter().any(|a| a == "--houses");
-    let defaults = if houses { Outputs::houses_default() } else { Outputs::settlement_default() };
+    let ships = args.iter().any(|a| a == "--ships");
+    let defaults = if houses {
+        Outputs::houses_default()
+    } else if ships {
+        Outputs::ships_default()
+    } else {
+        Outputs::settlement_default()
+    };
     let out = match Outputs::parse(arg_after("--out", 1), defaults) {
         Ok(o) => o,
         Err(e) => {
@@ -131,6 +138,13 @@ async fn main() {
     if houses {
         if let Err(e) = cli::houses::run_houses(&args, out).await {
             eprintln!("House showcase failed: {e:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if ships {
+        if let Err(e) = cli::ships::run_ships(&args, out).await {
+            eprintln!("Ship showcase failed: {e:#}");
             std::process::exit(1);
         }
         return;

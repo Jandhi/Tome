@@ -383,6 +383,24 @@ fn cast(g: &VoxelGrid, o: V3, d: V3, lit: Option<&LightSampler>, fog: bool) -> R
     acc.finish(bg)
 }
 
+/// A near-top-down view of a clipped grid (one storey or deck, its ceiling cut
+/// off): high above, tilted a little toward the north, with a narrow field of
+/// view (close to orthographic) and no fog, so walls and furniture keep some
+/// depth while the plan stays readable. Unlit; about `px` pixels per block.
+/// `aspect` is the image's height over its width.
+pub fn render_cutaway(g: &VoxelGrid, px: u32, aspect: f32) -> anyhow::Result<Pixmap> {
+    let (lo, hi) = (g.origin, [g.origin.x + g.nx, g.origin.y + g.ny, g.origin.z + g.nz]);
+    let centre = [(lo.x + hi[0]) as f32 / 2.0, (lo.y + hi[1]) as f32 / 2.0, (lo.z + hi[2]) as f32 / 2.0];
+    let extent = (g.nx.max(g.nz) as f32 + 4.0) * 1.15;
+    let fov: f32 = 25.0;
+    let dist = extent / 2.0 / (fov.to_radians() / 2.0).tan();
+    let tilt: f32 = 22.0f32.to_radians();
+    let eye = [centre[0], centre[1] + dist * tilt.cos(), centre[2] + dist * tilt.sin()];
+    let cam = PerspectiveCamera { eye, target: centre, fov_deg: fov };
+    let w = (extent * px as f32) as u32;
+    render_perspective_with(g, &cam, w, ((w as f32 * aspect) as u32).max(1), &PerspectiveOptions { lighting: None, fog: false })
+}
+
 /// Tile equally sized images left to right, top to bottom, `cols` per row,
 /// with `gap` pixels of background between them.
 pub fn contact_sheet(tiles: &[Pixmap], cols: usize, gap: u32) -> anyhow::Result<Pixmap> {

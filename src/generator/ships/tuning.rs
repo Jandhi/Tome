@@ -11,7 +11,8 @@
 //! 2. `cargo test ships:: -- --skip _live` — fast offline pre-check; the offline test
 //!    writes ASCII diagnostics to `output/ships/*.txt` (keel side profile, hull plan +
 //!    cross-section, bowsprit spar profiles). Read those first — they catch most shape
-//!    mistakes without a server.
+//!    mistakes without a server. Then `cargo run --profile fast -- --ships` renders ships of
+//!    every size close up, also without a server (`showcase.rs`).
 //! 3. `cargo test build_ship_live -- --nocapture` — builds against the live GDMC
 //!    server for a screenshot. Correct from what you see; repeat.
 //!
