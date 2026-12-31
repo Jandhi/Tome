@@ -14,6 +14,7 @@ use crate::minecraft::string_to_block;
 use super::super::palette::ShipPart;
 use super::super::tuning::HELM_STERN_CLEARANCE;
 use super::super::{ShipDir, ShipCtx};
+use super::structure::is_taken;
 use super::{DeckContext, DeckState};
 
 /// Build the helm on the aft weather deck and place it.
@@ -27,7 +28,9 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
     // Quarterdeck: **halfway between the aftmost mast and the stern**, but never closer to the
     // stern railing than `HELM_STERN_CLEARANCE` clear blocks (the wheel cell is `hx - 1`). Masts
     // lean toward the bow, so any station below the aft mast's base_x is clear of the pole.
-    let on_deck = |x: i32| x >= 0 && (x as usize) < outline.len() && outline[x as usize] >= 1;
+    let on_deck = |x: i32| {
+        x >= 0 && (x as usize) < outline.len() && outline[x as usize] >= 1 && !is_taken(&state.structures, x, 0)
+    };
     let aft_mast = state
         .masts
         .as_ref()
@@ -38,9 +41,19 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
     // Wheel at `hx-1` must leave `HELM_STERN_CLEARANCE` clear cells to the rail at `stern_x`:
     // (hx-1) - stern_x - 1 >= clearance  ⇒  hx >= stern_x + 2 + clearance.
     let min_hx = stern_x + 2 + HELM_STERN_CLEARANCE;
-    let hx = mid.max(min_hx);
-    if hx >= aft_mast || !on_deck(hx) || !on_deck(hx - 1) {
+    let mut hx = mid.max(min_hx);
+    if hx >= aft_mast && !state.structures.is_empty() {
+        // A gallery fills the stern: steer from ahead of the mast, with a step behind the helmsman.
+        hx = aft_mast + 4;
+        let next_mast = state.masts.iter().flat_map(|m| m.base_xs()).filter(|&x| x > aft_mast).min().unwrap_or(n);
+        if hx + 1 >= next_mast || !on_deck(hx - 2) {
+            return;
+        }
+    } else if hx >= aft_mast {
         return; // no room aft of the mast for a helm with the stern clearance
+    }
+    if !on_deck(hx) || !on_deck(hx - 1) {
+        return;
     }
     let base_y = state.top_y; // deck floor; fittings sit at +1 and up
 

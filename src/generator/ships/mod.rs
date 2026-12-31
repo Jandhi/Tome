@@ -105,6 +105,7 @@ pub use hull::HullShape;
 use additions::bowsprit::BowspritModel;
 use additions::masts::MastModel;
 use additions::railing::RailingModel;
+use additions::structure::Structure;
 use deck::DeckModel;
 use hull::HullModel;
 use keel::KeelModel;
@@ -152,6 +153,79 @@ pub struct ShipSpec {
     /// What thin rigging lines (jib forestay + hangers) are built from. `None` = roll per
     /// ship by chance ([`RiggingMaterial::pick`]); `Some` forces it.
     pub rigging: Option<RiggingMaterial>,
+    /// Which raised structures to build.
+    pub structures: Structures,
+}
+
+/// Which of the optional deck structures a ship gets: `None` rolls by its size
+/// ([`SizeTier::structure_chance`]), `Some` forces it on or off. One that does not fit is left
+/// out even when forced.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Structures {
+    pub gallery: Option<bool>,
+    pub forecastle: Option<bool>,
+    pub deckhouse: Option<bool>,
+    /// Whether the gallery and the forecastle are long ones.
+    pub long_gallery: Option<bool>,
+    pub long_forecastle: Option<bool>,
+    /// Whether the gallery has a second storey, where there is room for one.
+    pub tall_gallery: Option<bool>,
+}
+
+impl Structures {
+    /// Exactly these, and no others.
+    pub fn only(kinds: &[DeckAddition]) -> Self {
+        let on = |kind| Some(kinds.contains(&kind));
+        Self {
+            gallery: on(DeckAddition::Gallery),
+            forecastle: on(DeckAddition::Forecastle),
+            deckhouse: on(DeckAddition::Cabin),
+            ..Self::default()
+        }
+    }
+
+    /// Force the gallery and the forecastle long, or not.
+    pub fn with_long(mut self, gallery: bool, forecastle: bool) -> Self {
+        (self.long_gallery, self.long_forecastle) = (Some(gallery), Some(forecastle));
+        self
+    }
+
+    /// Force a second storey on the gallery, or not.
+    pub fn with_tall_gallery(mut self, tall: bool) -> Self {
+        self.tall_gallery = Some(tall);
+        self
+    }
+
+    /// Where the masts stand, stern to bow: a long gallery or forecastle moves the mast nearest
+    /// to it toward the middle.
+    fn mast_stations(&self, length: i32, tier: SizeTier, rng: &RNG) -> Vec<i32> {
+        let mut stations = additions::masts::stations(length, tier.mast_count());
+        let long = |kind, forced: Option<bool>| {
+            length >= tuning::LONG_STRUCTURE_MIN_SHIP
+                && self.wants(kind, tier, rng)
+                && forced.unwrap_or_else(|| rng.fork(&format!("long {kind:?}")).percent(tuning::LONG_STRUCTURE_CHANCE))
+        };
+        let shift = (length as f32 * tuning::LONG_STRUCTURE_FRACTION).round() as i32;
+        if long(DeckAddition::Gallery, self.long_gallery) {
+            stations[0] += shift;
+        }
+        if long(DeckAddition::Forecastle, self.long_forecastle) {
+            *stations.last_mut().expect("every ship has a mast") -= shift;
+        }
+        stations
+    }
+
+    /// Whether to try building `kind`. Rolls on a stream of its own, so a ship is the same
+    /// whatever its structures. Everything that is not a structure is always tried.
+    pub(crate) fn wants(&self, kind: DeckAddition, tier: SizeTier, rng: &RNG) -> bool {
+        let forced = match kind {
+            DeckAddition::Gallery => self.gallery,
+            DeckAddition::Forecastle => self.forecastle,
+            DeckAddition::Cabin => self.deckhouse,
+            _ => return true,
+        };
+        forced.unwrap_or_else(|| rng.fork(&format!("{kind:?}")).percent(tier.structure_chance(kind)))
+    }
 }
 
 impl ShipSpec {
@@ -167,12 +241,19 @@ impl ShipSpec {
             sail_state: SailState::Full,
             wind: tuning::SAIL_WIND,
             rigging: None,
+            structures: Structures::default(),
         }
     }
 
     /// Force the rigging-line material (chain / fence). Leave unset to roll per ship.
     pub fn with_rigging(mut self, rigging: RiggingMaterial) -> Self {
         self.rigging = Some(rigging);
+        self
+    }
+
+    /// Force structures on or off. Leave unset to roll them.
+    pub fn with_structures(mut self, structures: Structures) -> Self {
+        self.structures = structures;
         self
     }
 
@@ -231,6 +312,8 @@ pub struct ShipOutput {
     /// Local deck cell the captain stands on at the helm (`None` if no helm fit). See
     /// [`additions::DeckState::helm_stand`].
     pub helm_stand: Option<Point3D>,
+    /// The structures on the weather deck, in build order.
+    pub structures: Vec<Structure>,
     /// Stage-3 interior levels (hold / gun deck) — the spaces connections + furnishing build into.
     pub levels: levels::ShipLevels,
     /// Local `(x, floor_y, z)` cells of the companionway hatches + stairs/ladders — kept clear by
@@ -311,6 +394,7 @@ pub async fn build_ship(
     } else {
         SailState::None
     };
+    let structure_rng = ctx.rng.fork("structures");
     let deck_ctx = additions::DeckContext {
         placement: &placement,
         keel: &keel,
@@ -320,6 +404,11 @@ pub async fn build_ship(
         tier,
         on_water,
         mast_lean: spec.mast_lean,
+        mast_stations: spec.structures.mast_stations(spec.length, tier, &structure_rng),
+        tall_gallery: spec
+            .structures
+            .tall_gallery
+            .unwrap_or_else(|| structure_rng.fork("tall gallery").percent(tuning::GALLERY_STOREY_CHANCE)),
         sail_state,
         wind: spec.wind,
         rigging,
@@ -332,6 +421,9 @@ pub async fn build_ship(
         }
         if addition == DeckAddition::AdditionalDeck && !tier.has(addition) {
             continue; // Small ships have no additional deck.
+        }
+        if !spec.structures.wants(addition, tier, &structure_rng) {
+            continue;
         }
         additions::build_addition(addition, ctx, &deck_ctx, &mut deck_state).await;
     }
@@ -346,6 +438,7 @@ pub async fn build_ship(
     let weather_deck_y = deck_state.top_y;
     let top_outline = deck_state.top_outline;
     let helm_stand = deck_state.helm_stand;
+    let structures = deck_state.structures;
 
     // Stage 3: enumerate the interior levels (hold / gun deck) from the finished hull + decks.
     let levels = levels::build_ship_levels(&hull, deck.deck_y, deck_state.top_y);
@@ -357,6 +450,6 @@ pub async fn build_ship(
 
     ShipOutput {
         placement, keel, hull, rudder, deck, railing, bowsprit, masts, tier, weather_deck_y,
-        top_outline, helm_stand, levels, hatch_cells, on_water,
+        top_outline, helm_stand, structures, levels, hatch_cells, on_water,
     }
 }

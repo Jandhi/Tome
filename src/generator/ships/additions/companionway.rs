@@ -16,6 +16,7 @@ use crate::minecraft::{string_to_block, BlockForm};
 use super::super::levels::{build_ship_levels, ShipLevel};
 use super::super::palette::ShipPart;
 use super::super::{ShipDir, ShipCtx};
+use super::structure::is_taken;
 use super::{DeckContext, DeckState, SizeTier};
 
 /// How a level is connected to the space above it.
@@ -75,7 +76,12 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
         }
 
         let drop = level.ceiling_y - level.floor_y;
-        match pick_connector(level, drop) {
+        // A hatch in the weather deck keeps clear of what stands on it, on both sides.
+        let blocked = |x: i32, z: i32| {
+            level.ceiling_y == top_y && [z, -z].iter().any(|&z| is_taken(&state.structures, x, z))
+        };
+        let connector = pick_connector(level, drop, blocked);
+        match connector {
             Connector::Stair { hx, cz } => {
                 // One flight off the centreline; **larger ships get a mirrored pair** (port +
                 // starboard) for a symmetric gangway.
@@ -245,7 +251,7 @@ async fn place_stair_flight(
 
 /// Pick a connector: a stair flight if a clear straight run of `drop + 2` stations exists off the
 /// centreline, else a ladder. Both sit at `z = cz != 0` to clear the keel-stepped masts.
-fn pick_connector(level: &ShipLevel, drop: i32) -> Connector {
+fn pick_connector(level: &ShipLevel, drop: i32, blocked: impl Fn(i32, i32) -> bool) -> Connector {
     let max_half = level.outline.iter().copied().max().unwrap_or(0);
     // Off-centre lane: as wide as the level allows, capped (and never 0 → clears the masts).
     let cz = (max_half / 2).clamp(1, 3);
@@ -255,7 +261,9 @@ fn pick_connector(level: &ShipLevel, drop: i32) -> Connector {
     let mid = n / 2;
     let mut best: Option<(i32, i32)> = None; // (distance-to-mid, hx)
     for hx in 0..(n - need) {
-        let ok = (hx..hx + need).all(|x| level.outline[x as usize] >= cz);
+        // The hatch and the step onto it take the first four stations; the rest is below deck.
+        let ok = (hx..hx + need).all(|x| level.outline[x as usize] >= cz)
+            && (hx - 1..hx + 4).all(|x| !blocked(x, cz));
         if ok {
             let d = (hx + need / 2 - mid).abs();
             if best.map_or(true, |(bd, _)| d < bd) {
@@ -269,7 +277,7 @@ fn pick_connector(level: &ShipLevel, drop: i32) -> Connector {
         None => {
             // Ladder: any off-centre station with deck (prefer mid-length).
             let cx = (0..n)
-                .filter(|&x| level.outline[x as usize] >= cz)
+                .filter(|&x| level.outline[x as usize] >= cz && !blocked(x, cz))
                 .min_by_key(|&x| (x - mid).abs())
                 .unwrap_or(mid);
             Connector::Ladder { cx, cz }

@@ -74,7 +74,11 @@ pub fn build_railing_model(outline: &[i32], deck_y: i32) -> RailingModel {
 /// look-ups (those don't survive the offline→live coordinate shift).
 pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut DeckState) {
     let place = dc.placement;
-    let model = build_railing_model(&state.top_outline, state.top_y);
+    let mut model = build_railing_model(&state.top_outline, state.top_y);
+    // A structure's own walls close the edge where it stands.
+    let open = |c: &Point3D| !state.structures.iter().any(|s| s.covered.contains(&(c.x, c.z)));
+    model.bulwark.retain(open);
+    model.cap.retain(open);
 
     let material = ctx
         .palette

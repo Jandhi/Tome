@@ -32,6 +32,12 @@ impl RNG {
     /// A stream keyed by `seed` and a name. The name is hashed with FNV-1a,
     /// which never changes between Rust versions, so a saved seed (a house
     /// spec's, say) draws the same values on every toolchain.
+    /// A child stream of its own named `label`, leaving this one where it is: for a roll added
+    /// to existing code that must not shift the rolls after it.
+    pub fn fork(&self, label: &str) -> RNG {
+        RNG::from_seed_and_string(Seed(squirrel3(self.seed, self.state)), label)
+    }
+
     pub fn from_seed_and_string(seed: Seed, string: &str) -> Self {
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
         for b in string.as_bytes() {

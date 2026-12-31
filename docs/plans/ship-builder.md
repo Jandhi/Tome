@@ -122,14 +122,26 @@ Per algorithm:
    | AdditionalDeck (gun deck, windows/gun ports) | Medium+ |
    | CargoHatch (+ stairs below) | Medium+ |
    | HelmCapstan | Medium+ |
-   | Forecastle (bow box structure) | Large+ |
-   | Gallery (stern box structure) | Large+ |
-   | Cabin / deckhouse | Large+ |
+   | Forecastle (bow box structure) | rolled, length 38+ |
+   | Gallery (stern box structure) | rolled, length 32+ |
+   | Cabin / deckhouse | rolled, length 38+ |
 
    **Gallery tips (user):** a "box" of **upside-down stairs**, **5 long**, width =
    **hull beam − 2** (e.g. beam 11 → 9 wide). Window holes in a **secondary colour**;
    optional back wall + door to close it. Stairs/slabs decoration on top; windows,
    torches, final detail. (No single correct design — varies.)
+
+   **Gallery, forecastle, deckhouse — implemented** (`additions/{gallery,forecastle,deckhouse}.rs`
+   on `additions/structure.rs`). Each module plans its own blocks from the deck outline, or
+   nothing where it does not fit, and records a `Structure` in `DeckState::structures`: the
+   cells it covers, the cells to keep free for its door, and its tops. Railing, masts, sails,
+   helm, hatches and crew read only that, so another structure needs no change to them. All
+   three follow the ship's outline (plain boxes looked wrong): the gallery's walls carry on up
+   from the hull's sides and lean out one block, in one tier or two (length 41+), or with a
+   second storey where it has room; the deckhouse narrows with the deck's edge, under a curved
+   roof with or without a raised middle. A long gallery or forecastle (rolled, length 38+)
+   moves the nearest mast toward the middle, so no mast ever stands inside one. The rooms are
+   still unfurnished.
 
    **Additional deck — implemented** (`additions/additional_deck.rs`). Walls rise
    from the main deck following the hull's waterline outline (`HullModel.top_half`),

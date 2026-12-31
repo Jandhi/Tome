@@ -27,9 +27,13 @@ use super::{Placement, ShipDir, ShipCtx};
 pub mod additional_deck;
 pub mod bowsprit;
 pub mod companionway;
+pub mod deckhouse;
+pub mod forecastle;
+pub mod gallery;
 pub mod helm;
 pub mod masts;
 pub mod railing;
+pub mod structure;
 
 /// Mutable state threaded through the addition pipeline: the current **topmost open
 /// weather deck** — its edge outline (half-beam per station) and floor Y. Later
@@ -64,6 +68,9 @@ pub struct DeckState {
     /// recorded by [`helm::build`] when the helm is placed — the captain NPC's post.
     /// `None` when no helm fit (too small / no room aft of the mast).
     pub helm_stand: Option<Point3D>,
+    /// The structures standing on the weather deck. Everything built after them keeps off
+    /// their cells and above their tops.
+    pub structures: Vec<structure::Structure>,
 }
 
 impl DeckState {
@@ -80,6 +87,7 @@ impl DeckState {
             gun_ports_trapdoors: false,
             hatch_cells: Vec::new(),
             helm_stand: None,
+            structures: Vec::new(),
         }
     }
 }
@@ -126,6 +134,22 @@ impl SizeTier {
         }
     }
 
+    /// Chance (percent) that a ship of this tier gets the structure `kind`.
+    pub fn structure_chance(self, kind: DeckAddition) -> i32 {
+        use super::tuning::*;
+        let (large, huge) = match kind {
+            DeckAddition::Gallery => (GALLERY_CHANCE_LARGE, GALLERY_CHANCE_HUGE),
+            DeckAddition::Forecastle => (FORECASTLE_CHANCE_LARGE, FORECASTLE_CHANCE_HUGE),
+            DeckAddition::Cabin => (DECKHOUSE_CHANCE_LARGE, DECKHOUSE_CHANCE_HUGE),
+            _ => return 0,
+        };
+        match self {
+            _ if !self.has(kind) => 0,
+            SizeTier::Huge => huge,
+            _ => large,
+        }
+    }
+
     /// Whether this tier includes a given deck addition (the gating table).
     pub fn has(self, addition: DeckAddition) -> bool {
         use DeckAddition::*;
@@ -162,6 +186,17 @@ pub enum DeckAddition {
     HelmCapstan,
     /// Cargo hatch(es) opening to the hold, with stairs/ladder down.
     CargoHatch,
+}
+
+impl DeckAddition {
+    /// The structures that stand on the weather deck, by the name `--structures` takes.
+    pub const STRUCTURES: [(&'static str, DeckAddition); 3] =
+        [("gallery", DeckAddition::Gallery), ("forecastle", DeckAddition::Forecastle), ("deckhouse", DeckAddition::Cabin)];
+
+    /// Name of a structure in reports; empty for other additions.
+    pub fn structure_name(self) -> &'static str {
+        Self::STRUCTURES.iter().find(|(_, kind)| *kind == self).map_or("", |(name, _)| name)
+    }
 }
 
 /// How the sails are rendered. `None` is bare yards; `Furled` is rolled-up canvas
@@ -245,6 +280,10 @@ pub struct DeckContext<'a> {
     pub on_water: bool,
     /// Forward mast rake (blocks of `+x` per block of height; `0.0` = vertical).
     pub mast_lean: f32,
+    /// Where the masts stand, stern to bow. Structures planned before the masts keep off them.
+    pub mast_stations: Vec<i32>,
+    /// Whether a gallery gets a second storey where it has room.
+    pub tall_gallery: bool,
     /// How sails are rendered (none / furled / full).
     pub sail_state: SailState,
     /// Wind strength — deepest billow (blocks) of a deployed [`SailState::Full`] sail.
@@ -262,12 +301,14 @@ pub const DEBUG_SKIP: &[DeckAddition] = &[];
 /// Tunable; the pipeline iterates this.
 pub const BUILD_ORDER: [DeckAddition; 9] = [
     DeckAddition::AdditionalDeck,
+    // Bowsprit before the railing: it extends the weather-deck outline forward over the
+    // prow (`DeckState::top_outline`), and the shared main railing then wraps that too. The
+    // forecastle stands on the prow, so it comes after as well.
+    DeckAddition::Bowsprit,
+    // Structures before everything that has to work around them.
     DeckAddition::Forecastle,
     DeckAddition::Gallery,
     DeckAddition::Cabin,
-    // Bowsprit before the railing: it extends the weather-deck outline forward over the
-    // prow (`DeckState::top_outline`), and the shared main railing then wraps that too.
-    DeckAddition::Bowsprit,
     DeckAddition::MainRailing,
     DeckAddition::Masts,
     DeckAddition::HelmCapstan,
@@ -277,11 +318,10 @@ pub const BUILD_ORDER: [DeckAddition; 9] = [
 ];
 
 /// Dispatch a single addition to its submodule. Add a match arm here (and the
-/// `pub mod`) as each addition is implemented; unimplemented ones are no-ops.
+/// `pub mod`) as each addition is implemented.
 ///
 /// `state` carries the running top-weather-deck info between additions: structural
 /// additions (the additional deck) raise it; fittings (the railing) read it.
-#[allow(unused_variables)]
 pub async fn build_addition(
     addition: DeckAddition,
     ctx: &mut ShipCtx<'_>,
@@ -295,7 +335,9 @@ pub async fn build_addition(
         DeckAddition::Masts => masts::build(ctx, dc, state).await,
         DeckAddition::HelmCapstan => helm::build(ctx, dc, state).await,
         DeckAddition::CargoHatch => companionway::build(ctx, dc, state).await,
-        _ => {}
+        DeckAddition::Forecastle => forecastle::build(ctx, dc, state).await,
+        DeckAddition::Gallery => gallery::build(ctx, dc, state).await,
+        DeckAddition::Cabin => deckhouse::build(ctx, dc, state).await,
     }
 }
 

@@ -32,11 +32,12 @@ use super::super::tuning::{
     MAST_TOP_FENCE, MAST_TOP_FENCE_MULTI,
     MAST_TOP_YARD_DROP_H1, MAST_TOP_YARD_DROP_H2, MAST_YARD_FORWARD, MAST_YARD_HALF_FRACTION,
     MAST_YARD_NARROW_MAX, MAST_YARD_SPAN_PER_SAIL, SAIL_BELLY_POW, SAIL_BIG_HALF_WIDTH,
-    SAIL_BILLOW_DIR, SAIL_BLOCK, SAIL_COMBINED_EDGE, SAIL_CURTAIN_CURVE_POW,
+    SAIL_BILLOW_DIR, SAIL_BLOCK, SAIL_CLEAR_REACH, SAIL_COMBINED_EDGE, SAIL_CURTAIN_CURVE_POW,
     SAIL_CURTAIN_SIZE_GAIN, SAIL_FOOT_CLEARANCE, SAIL_JIB_FOOT_RAISE, SAIL_JIB_WIND_FACTOR,
     SAIL_SPANKER_FOOT_LIFT, SAIL_SPANKER_WIND_FACTOR,
 };
 use super::super::{ShipDir, ShipCtx};
+use super::structure::{top_over, Structure};
 use super::SizeTier;
 use super::{DeckContext, DeckState, RiggingMaterial, SailBillow, SailState};
 
@@ -138,6 +139,11 @@ fn layout(count: i32) -> &'static [(f32, f32)] {
     }
 }
 
+/// Usual mast stations of a hull of `length` with `count` masts, stern to bow.
+pub fn stations(length: i32, count: i32) -> Vec<i32> {
+    layout(count).iter().map(|&(xf, _)| ((length as f32) * xf).round() as i32).collect()
+}
+
 /// One **top** slab (the boom).
 fn boom_slab(x: i32, y: i32) -> SparCell {
     SparCell { local: Point3D::new(x, y, 0), form: BlockForm::Slab, top_half: true, facing: None }
@@ -153,9 +159,12 @@ fn gaff_stair(x: i32, y: i32, top_half: bool) -> SparCell {
 /// Build the gaff-rigged spanker at the aftmost mast (`base_x`, height `mast_h`),
 /// `weather_y` = weather deck. A near-horizontal **boom** of slabs runs aft along the
 /// foot; a **gaff** rises aft from the throat at a smooth **45°** built from double-stairs.
-fn build_spanker(base_x: i32, mast_h: i32, weather_y: i32, length: i32) -> Spanker {
+fn build_spanker(base_x: i32, mast_h: i32, weather_y: i32, length: i32, structures: &[Structure]) -> Spanker {
     let boom_len = ((length as f32) * MAST_SPANKER_BOOM_FRACTION).round().max(4.0) as i32;
-    let boom_y = weather_y + MAST_SPANKER_BOOM_CLEARANCE;
+    // Over the deck, and over whatever the boom and the sail's belly swing across.
+    let boom_y = top_over(structures, base_x - boom_len..=base_x, SAIL_CLEAR_REACH)
+        .map_or(0, |top| top + SAIL_FOOT_CLEARANCE)
+        .max(weather_y + MAST_SPANKER_BOOM_CLEARANCE);
 
     // Boom: horizontal slabs aft of the mast.
     let boom = (1..=boom_len).map(|i| boom_slab(base_x - i, boom_y)).collect();
@@ -524,6 +533,8 @@ pub fn build_masts_model(
     flag_len_seed: i32,
     flag_stream_sign: i32,
     deck_clearance: i32,
+    structures: &[Structure],
+    stations: &[i32],
 ) -> MastModel {
     let main_h = ((length as f32) * MAST_HEIGHT_FACTOR).round().max(6.0) as i32;
     // Taller finial on multi-mast ships (reads better with the mast-to-mast stays).
@@ -536,8 +547,8 @@ pub fn build_masts_model(
 
     let masts = specs
         .iter()
-        .map(|&(xf, hf)| {
-            let base_x = ((length as f32) * xf).round() as i32;
+        .zip(stations)
+        .map(|(&(xf, hf), &base_x)| {
             let height = height_of(hf);
             let dx = |y: i32| (lean * y as f32).round() as i32; // forward shift with height
             // The tallest mast(s) may get a fenced top crow's nest 1 below the exact top.
@@ -567,6 +578,10 @@ pub fn build_masts_model(
             let foot_base = weather_y
                 + deck_clearance
                 + (yard_base_hw >= SAIL_BIG_HALF_WIDTH) as i32;
+            // The lowest sail also clears any structure it bellies over.
+            let yard_x = base_x + MAST_YARD_FORWARD;
+            let foot_base = top_over(structures, yard_x..=yard_x + SAIL_CLEAR_REACH, yard_base_hw)
+                .map_or(foot_base, |top| foot_base.max(top + SAIL_FOOT_CLEARANCE));
             let span = (top - foot_base).max(MAST_SAIL_TOP_HEIGHT);
             let n = (span / MAST_YARD_SPAN_PER_SAIL + 1).clamp(1, MAST_MAX_YARDS);
             // Sail-height budget = span minus the (n−1) yard rows between stacked sails.
@@ -624,7 +639,7 @@ pub fn build_masts_model(
 
             // Spanker only on the aftmost (stern-most) mast, and only when rolled.
             let mast_spanker = if spanker && (xf - aft_xf).abs() < 1e-6 {
-                Some(build_spanker(base_x, height, weather_y, length))
+                Some(build_spanker(base_x, height, weather_y, length, structures))
             } else {
                 None
             };
@@ -909,6 +924,8 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
         flag_len_seed,
         flag_stream_sign,
         deck_clearance,
+        &state.structures,
+        &dc.mast_stations,
     );
 
     let mast_mat = ctx
