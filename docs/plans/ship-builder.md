@@ -121,10 +121,29 @@ Per algorithm:
    | Bowsprit (required) | Medium+ |
    | AdditionalDeck (gun deck, windows/gun ports) | Medium+ |
    | CargoHatch (+ stairs below) | Medium+ |
-   | HelmCapstan | Medium+ |
+   | Helm | Medium+ |
    | Forecastle (bow box structure) | rolled, length 38+ |
    | Gallery (stern box structure) | rolled, length 32+ |
    | Cabin / deckhouse | rolled, length 38+ |
+
+   **Small fittings — implemented** (`additions/fittings.rs`, one module each in
+   `additions/fittings/`). Built last, after the gun ports are cut, on their own random
+   stream: a ship with none is block for block the ship it was before. Each has a minimum
+   ship length and a chance per tier (`tuning.rs`, `*_ODDS`); `ShipSpec::with_fittings` and
+   `--ships --fittings` force them.
+   | Fitting | From length | Notes |
+   |---|---|---|
+   | Trim | 26 | dark band along the gun ports, round the stern too |
+   | Figurehead | 26 | dragon, eagle, scroll or mermaid; needs sides 3 rows high (mermaid 4) |
+   | Windows | 26 | glass and shutters in every other gun port |
+   | Stern lanterns | 26 | not under a gallery; only the corner ones under a spanker's boom |
+   | Shrouds | 32 | two lines a side per mast, from the rail to under the platform |
+   | Boarding ladders | 32 | waterline to a gap in the rail; lit from length 41 |
+   | Anchors | 32 | one each bow, clear of the gun ports |
+   | Capstan | 32 | not rolled together with the boat |
+   | Awning | 32 | only cultures listed under `awnings` in `data/ships.yaml` |
+   | Deck cargo | 32 | heaps along the rail |
+   | Ship's boat | 38 | where there is room to walk round it |
 
    **Gallery tips (user):** a "box" of **upside-down stairs**, **5 long**, width =
    **hull beam − 2** (e.g. beam 11 → 9 wide). Window holes in a **secondary colour**;
@@ -327,7 +346,7 @@ Per algorithm:
      holes on the curved outline.
    - **Head rigging bridge:** the sail's head corner stops **`JIB_HEAD_RIGGING` (4) blocks below the
      masthead** (`c_sail`, not the masthead `c_mast`); the gap from there up to the head is **pure
-     forestay rigging** (chain/fence, no canvas), so the jib ties to the mast with rigging instead of
+     forestay rigging** (no canvas), so the jib ties to the mast with rigging instead of
      ramming solid sail into the masthead. The bridge **starts one block higher than the masthead**
      (ties into the finial) and runs **two blocks tall per column using the cell *above* each step**
      (`[y, y+1]`). It **skips any cell already holding canvas wool** and explicitly includes `c_sail`,
@@ -353,16 +372,16 @@ Per algorithm:
    has no bowsprit → none) and only when a bowsprit exists. Billow depth `dc.wind ·
    SAIL_JIB_WIND_FACTOR`. Placement verified by `jib_places_rigging_and_wool`.
 
-   **Rigging material (chain / fence) — `RiggingMaterial` (`additions.rs`).** All thin rigging
-   lines (the jib forestay + foot hangers; later shrouds/stays) are drawn from **one per-ship
-   material**: a `minecraft:chain` or a palette **fence** post (railing-wood role). Chosen by
-   **chance** (`RiggingMaterial::pick`, `RIGGING_CHAIN_CHANCE`) or **forced as an option**
-   (`ShipSpec::with_rigging`), resolved once in `build_ship` and carried on `DeckContext`.
-   **Chains appear to be silently dropped by the current live server** (offline scans place them
-   fine, in-game shows none — the adjacent wool places normally), so `RIGGING_CHAIN_CHANCE`
-   defaults to **0 (always fence)** until that's understood; flip it up (or per-ship roll) once
-   chains place reliably. `jib_places_rigging_and_wool` asserts both materials are honoured
-   (chain → chains present; fence → zero chains, fences present).
+   **Rigging material — `RiggingMaterial` (`additions.rs`, `additions/rigging.rs`).** All thin
+   rigging lines (mast stays, jib forestay + foot hangers, shrouds) share **one per-ship
+   material**: plain **fence** (60%), **fence-chain** (25%) or **bars-chain** (15%), rolled by
+   `RiggingMaterial::pick` or forced with `ShipSpec::with_rigging` / `--ships --rigging`. A chain
+   never links up sideways, so everything is built in fence and, last of all,
+   `rigging::chain_straights` turns the straight runs (level or upright, two blocks or more)
+   into chain and keeps fence, or puts iron bars, at the steps that hold them together. The
+   block is `minecraft:iron_chain`; its old name `chain` no longer exists in current versions.
+   Fence and bars are told to reach for a level chain by block state; whether that survives a
+   neighbour update on a live server is untested.
 
    _Verify on the live screenshot:_ forestay reads as a clean diagonal from the bowsprit tip up to
    the foremast head (not occluded by the course); the jib foot floats above the bowsprit with
@@ -394,7 +413,7 @@ Per algorithm:
    / `FLAG_WAVE_AMP_Z` / the freqs); streams clear aft of the rigging; length range looks
    right; colour variety across the fleet.
 
-   **Helm (ship's wheel) — implemented** (`additions/helm.rs`, `DeckAddition::HelmCapstan`). A
+   **Helm (ship's wheel) — implemented** (`additions/helm.rs`, `DeckAddition::Helm`). A
    three-block fitting on the **quarterdeck** (centreline, **halfway between the aftmost mast and the
    stern**, but never closer than `HELM_STERN_CLEARANCE` (2) clear blocks to the stern railing; masts
    lean forward so a station below the aft mast's `base_x` is clear of the pole, and the wheel cell
@@ -409,7 +428,7 @@ Per algorithm:
    bottom course), not `y = 0` (which poked through the keel underside).
 
    **Mast-to-mast stays — implemented** (`additions/masts.rs`). On **2+ mast ships**, a
-   standing-rigging line (chain/fence per `RiggingMaterial`) connects **each mast to the next** —
+   standing-rigging line (per `RiggingMaterial`) connects **each mast to the next** —
    **`MAST_STAY_THICK` (1) block thick** but run as a **4-connected staircase** (`step_line_xy`) so
    the diagonal connects face-to-face with no corner gaps. It attaches to the **top of the mast pole
    (below the fence finial)** and **skips the poles, finials, and flag cells**, so it never carves

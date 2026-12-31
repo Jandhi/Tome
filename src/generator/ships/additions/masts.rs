@@ -39,7 +39,7 @@ use super::super::tuning::{
 use super::super::{ShipDir, ShipCtx};
 use super::structure::{top_over, Structure};
 use super::SizeTier;
-use super::{DeckContext, DeckState, RiggingMaterial, SailBillow, SailState};
+use super::{DeckContext, DeckState, SailBillow, SailState};
 
 /// A horizontal main yard: centred on the mast at `(x, y)`, spanning `±half_width` in z.
 /// `sail_height` is how far its sail hangs below it (down toward the next yard / deck).
@@ -1164,14 +1164,11 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
     // corner gaps. It attaches to the **mast pole top, below the fence finial**, and **skips** the
     // poles, finials, **and flag cells**, so it never carves the masts or the masthead pennants.
     if model.masts.len() >= 2 {
-        let rig_block: Option<Block> = match dc.rigging {
-            RiggingMaterial::Chain => string_to_block("minecraft:chain"),
-            RiggingMaterial::Fence => {
+        let rig_block: Option<Block> = {
                 let mut r = ctx.rng.derive();
                 ctx.palette
                     .get_block(dc.ship_palette.role(ShipPart::Railing), &BlockForm::Fence, &ctx.data.materials, &mut r)
                     .map(|id| Block::from_id(id.clone()))
-            }
         };
         if let Some(ch) = &rig_block {
             // Masthead = top of the mast **pole** (highest `cells`), below the finial.
@@ -1204,6 +1201,7 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
                         ctx.editor
                             .place_block_forced(ch, place.to_world(Point3D::new(x, yy, 0)))
                             .await;
+                        state.rigging.insert(Point3D::new(x, yy, 0));
                     }
                 }
             }
@@ -1218,6 +1216,7 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
     if let (Some(bowsprit), Some(fore)) =
         (&state.bowsprit, model.masts.iter().max_by_key(|m| m.base_x))
     {
+        let mut ties: Vec<Point3D> = Vec::new();
         // Foot raised so the sail sits over the bowsprit, not on/through it.
         let raise = Point3D::new(0, SAIL_JIB_FOOT_RAISE, 0);
         let a = bowsprit
@@ -1242,12 +1241,9 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
         };
         let head_rig: Vec<(i32, i32)> = luff_full[luff_full.len() - head..].to_vec();
 
-        // Rigging-line block (chain or palette **fence**, per the ship's `RiggingMaterial`).
-        // Chains appear to be dropped by the current live server, so fence is the safe default
-        // (see `RiggingMaterial` / `RIGGING_CHAIN_CHANCE`).
-        let rig_block: Option<Block> = match dc.rigging {
-            RiggingMaterial::Chain => string_to_block("minecraft:chain"),
-            RiggingMaterial::Fence => {
+        // Rigging-line block: palette **fence**. Ships that roll chain get it along the straight
+        // runs at the very end (`rigging::chain_straights`).
+        let rig_block: Option<Block> = {
                 let mut r = ctx.rng.derive();
                 ctx.palette
                     .get_block(
@@ -1257,7 +1253,6 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
                         &mut r,
                     )
                     .map(|id| Block::from_id(id.clone()))
-            }
         };
         // Don't lay canvas/rigging over the foremast pole or its yards.
         let mut rig: crate::util::HashSet<(i32, i32)> =
@@ -1323,6 +1318,7 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
                                 ctx.editor
                                     .place_block_forced(ch, place.to_world(Point3D::new(x, yy, 0)))
                                     .await;
+                                ties.push(Point3D::new(x, yy, 0));
                             }
                         }
                     } else if !rig.contains(&(x, y)) {
@@ -1373,6 +1369,9 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
                         continue; // sit on **top** of the canvas, don't replace it
                     }
                     ctx.editor.place_block_forced(ch, wp).await;
+                    if x != c_mast.x {
+                        ties.push(Point3D::new(x, yy, 0)); // not the finial
+                    }
                 }
             }
             // No canvas: tie the stay's forward end down to the bowsprit so it isn't left floating
@@ -1383,10 +1382,12 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
                         ctx.editor
                             .place_block_forced(ch, place.to_world(Point3D::new(b.x, yy, 0)))
                             .await;
+                        ties.push(Point3D::new(b.x, yy, 0));
                     }
                 }
             }
         }
+        state.rigging.extend(ties);
     }
 
     state.masts = Some(model);

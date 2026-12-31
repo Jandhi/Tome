@@ -31,6 +31,7 @@
 //! `const` (e.g. a value baked into a `match` arm or a `let`), note it under
 //! [§ Not-yet-centralized](#not-yet-centralized) below so the inventory stays honest.
 
+use super::additions::fittings::Odds;
 use super::ShipDir;
 
 // ===========================================================================
@@ -264,10 +265,12 @@ pub const SAIL_SPANKER_FOOT_LIFT: i32 = 2;
 
 // --- Rigging lines (jib forestay + hangers; later shrouds/stays) -----------
 
-/// Per-ship chance (percent) that thin rigging lines are **chain** rather than **fence**.
-/// `0` = always fence, `100` = always chain. (Chains appear not to survive on the current
-/// live server, so fence is the safe default for now — see `RiggingMaterial`.)
-pub const RIGGING_CHAIN_CHANCE: i32 = 0;
+// How ships are rigged (percent); the rest, 60, have plain fence. Both chain riggings have
+// chain along every straight run, and fence or iron bars at the steps that join them.
+pub const RIGGING_FENCE_CHAIN_CHANCE: i32 = 25;
+pub const RIGGING_BARS_CHAIN_CHANCE: i32 = 15;
+/// Fewest blocks in a row worth a chain: a single one between two steps reads as a break.
+pub const MIN_CHAIN_RUN: usize = 2;
 
 // --- Jib (triangular headsail, bowsprit → foremast) ------------------------
 
@@ -392,6 +395,25 @@ pub const DECKHOUSE_MAST_GAP: i32 = 2;
 /// How far a set sail bellies out from its yard, or the spanker from the centreline: what
 /// stands within this many blocks lifts the sail's foot.
 pub const SAIL_CLEAR_REACH: i32 = 5;
+
+// Small fittings (`additions/fittings`): the smallest ship each suits, chosen from renders, and
+// its chance (percent) by size tier.
+const fn odds(min_ship: i32, medium: i32, large: i32, huge: i32) -> Odds {
+    Odds { min_ship, medium, large, huge }
+}
+pub const TRIM_ODDS: Odds = odds(26, 30, 45, 60);
+pub const SHROUDS_ODDS: Odds = odds(32, 0, 60, 80);
+pub const FIGUREHEAD_ODDS: Odds = odds(26, 30, 50, 70);
+pub const LADDERS_ODDS: Odds = odds(32, 0, 45, 60);
+pub const ANCHOR_ODDS: Odds = odds(32, 0, 50, 65);
+pub const WINDOWS_ODDS: Odds = odds(26, 25, 40, 50);
+pub const LANTERNS_ODDS: Odds = odds(26, 30, 50, 65);
+pub const CAPSTAN_ODDS: Odds = odds(32, 0, 35, 45);
+pub const BOAT_ODDS: Odds = odds(38, 0, 35, 50);
+pub const AWNING_ODDS: Odds = odds(32, 0, 30, 40);
+pub const CARGO_ODDS: Odds = odds(32, 0, 55, 65);
+/// From this length on, lanterns light the gap in the rail over a boarding ladder.
+pub const LADDER_LANTERNS_MIN_SHIP: i32 = 41;
 
 // ===========================================================================
 // Railing (`additions/railing.rs`)

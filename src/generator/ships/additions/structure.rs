@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap as StateMap};
 use crate::generator::materials::{MaterialPlacer, Placer};
 use crate::geometry::Point3D;
 use crate::minecraft::{string_to_block, BlockForm};
+use crate::noise::RNG;
 use crate::util::{HashMap, HashSet};
 
 use super::super::palette::ShipPart;
@@ -195,7 +196,53 @@ impl Plan {
         self.pieces.remove(&(at.y, at.x, at.z));
     }
 
-    fn cells(&self) -> impl Iterator<Item = Point3D> + '_ {
+    /// Place every block, bottom up.
+    pub async fn place(&self, ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, mut rng: RNG) {
+        for (&(y, x, z), piece) in &self.pieces {
+            let at = dc.placement.to_world(Point3D::new(x, y, z));
+            let mut block_state: StateMap<String, String> =
+                piece.state.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            if let Some(dir) = piece.facing {
+                block_state.insert("facing".into(), dc.placement.world_cardinal(dir).to_string());
+            }
+            match piece.material {
+                Wood::Part(part, form) => {
+                    let material = dc.ship_palette.material(ctx.palette, part);
+                    let mut placer = MaterialPlacer::new(Placer::new(&ctx.data.materials, &mut rng), material);
+                    if piece.behind {
+                        placer.place_block(ctx.editor, at, form, Some(&block_state), None).await;
+                    } else {
+                        placer.place_block_forced(ctx.editor, at, form, Some(&block_state), None).await;
+                    }
+                }
+                Wood::Fixed(id) => {
+                    let mut block = string_to_block(&format!("minecraft:{id}")).expect("a plain block id parses");
+                    if !block_state.is_empty() {
+                        block.state = Some(block_state);
+                    }
+                    ctx.editor.place_block_forced(&block, at).await;
+                }
+            }
+        }
+    }
+
+    /// Any wooden `form` of `part`.
+    pub fn form(&mut self, at: Point3D, part: ShipPart, form: BlockForm, facing: Option<ShipDir>, state: &'static [(&'static str, &'static str)]) {
+        self.set(at, Wood::Part(part, form), facing, state);
+    }
+
+    /// A trapdoor standing open against the block behind it, seen from `facing`.
+    pub fn shutter(&mut self, at: Point3D, part: ShipPart, facing: ShipDir) {
+        self.form(at, part, BlockForm::Trapdoor, Some(facing), &[("open", "true"), ("half", "bottom")]);
+    }
+
+    /// A block no wood changes, in a given state.
+    pub fn fixed_state(&mut self, at: Point3D, id: &'static str, facing: Option<ShipDir>, state: &'static [(&'static str, &'static str)]) {
+        self.set(at, Wood::Fixed(id), facing, state);
+    }
+
+    /// Every cell it sets, bottom up.
+    pub fn cells(&self) -> impl Iterator<Item = Point3D> + '_ {
         self.pieces.keys().map(|&(y, x, z)| Point3D::new(x, y, z))
     }
 }
@@ -263,33 +310,8 @@ pub async fn build(
         return;
     }
 
-    let mut rng = ctx.rng.fork(&format!("{kind:?} blocks"));
-    for (&(y, x, z), piece) in &planned.plan.pieces {
-        let at = dc.placement.to_world(Point3D::new(x, y, z));
-        let mut block_state: StateMap<String, String> =
-            piece.state.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        if let Some(dir) = piece.facing {
-            block_state.insert("facing".into(), dc.placement.world_cardinal(dir).to_string());
-        }
-        match piece.material {
-            Wood::Part(part, form) => {
-                let material = dc.ship_palette.material(ctx.palette, part);
-                let mut placer = MaterialPlacer::new(Placer::new(&ctx.data.materials, &mut rng), material);
-                if piece.behind {
-                    placer.place_block(ctx.editor, at, form, Some(&block_state), None).await;
-                } else {
-                    placer.place_block_forced(ctx.editor, at, form, Some(&block_state), None).await;
-                }
-            }
-            Wood::Fixed(id) => {
-                let mut block = string_to_block(&format!("minecraft:{id}")).expect("a plain block id parses");
-                if !block_state.is_empty() {
-                    block.state = Some(block_state);
-                }
-                ctx.editor.place_block_forced(&block, at).await;
-            }
-        }
-    }
+    let rng = ctx.rng.fork(&format!("{kind:?} blocks"));
+    planned.plan.place(ctx, dc, rng).await;
 
     let mut tops: HashMap<(i32, i32), i32> = HashMap::default();
     for c in planned.plan.cells().filter(|c| c.y > state.top_y) {

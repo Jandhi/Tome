@@ -18,7 +18,7 @@ use crate::noise::RNG;
 use super::super::palette::ShipPart;
 use super::super::tuning::GUN_PORT_STEP;
 use super::super::{ShipDir, ShipCtx};
-use super::{DeckContext, DeckState, SizeTier};
+use super::{DeckContext, DeckState, SizeTier, Side};
 
 /// A randomly varied level height.
 fn random_height(rng: &mut RNG) -> i32 {
@@ -63,7 +63,7 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
     for _ in 0..levels {
         let height = random_height(ctx.rng);
         let (inset, outer, ports) =
-            build_level(ctx, dc, &base, base_y, height, ports_are_trapdoors).await;
+            build_level(ctx, dc, &base, base_y, height, ports_are_trapdoors, &mut state.side).await;
         base = inset;
         rim = outer;
         base_y += height;
@@ -89,6 +89,7 @@ async fn build_level(
     base_y: i32,
     height: i32,
     ports_are_trapdoors: bool,
+    side: &mut crate::util::HashMap<(i32, i32), Side>,
 ) -> (Vec<i32>, Vec<i32>, Vec<(Point3D, ShipDir)>) {
     let length = base.len() as i32;
     // Tumblehome grows a touch with height (~1 per 3 blocks).
@@ -204,6 +205,9 @@ async fn build_level(
                     continue;
                 }
                 let cell = Point3D::new(sx, y, z);
+                if z == h {
+                    side.insert((sx, y), Side::new(h, false));
+                }
                 if port_set.contains(&cell) {
                     continue;
                 }
@@ -238,6 +242,7 @@ async fn build_level(
                     if matches!(dir, ShipDir::Starboard | ShipDir::Port) {
                         let oz = if matches!(dir, ShipDir::Starboard) { 1 } else { -1 };
                         let outside_cell = Point3D::new(sx, y, z + oz);
+                        side.insert((sx, y), Side::new(h + 1, false));
                         // Outside bevel faces inward (opposite the inside stair).
                         let outside = HashMap::from([
                             ("facing".to_string(), place.world_cardinal(dir.opposite()).to_string()),
@@ -260,6 +265,9 @@ async fn build_level(
                         .place_block(ctx.editor, place.to_world(cell), BlockForm::Stairs, Some(&st), None)
                         .await;
                 } else {
+                    if z == h {
+                        side.insert((sx, y), Side::new(h, true));
+                    }
                     walls.place_block(ctx.editor, place.to_world(cell), BlockForm::Block, None, None).await;
                 }
             }

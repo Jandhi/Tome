@@ -2,12 +2,12 @@
 
 use crate::generator::buildings_v2::Culture;
 use crate::generator::ships::showcase::{run_showcase, ShipSize, ShowcaseOptions};
-use crate::generator::ships::{DeckAddition, Structures};
+use crate::generator::ships::{DeckAddition, Figurehead, Fitting, Fittings, RiggingMaterial, Structures};
 use crate::outputs::Outputs;
 use crate::render::light::Lighting;
 
 /// `--ships [--culture medieval|desert|japanese] [--size small|medium|large|huge|mixed|<length>] [--seed n] [--count n] [--px n]
-/// [--structures all|none|[long-][tall-]gallery,[long-]forecastle,deckhouse]
+/// [--structures all|none|[long-][tall-]gallery,[long-]forecastle,deckhouse] [--fittings all|none|<name,...>] [--rigging fence|fence-chain|bars-chain]
 /// [--light day|night|dusk|<0..1>]`: build ships on open water and render each one close up,
 /// under `output/ships/<culture>-<size>-<seed>[-<light>]/`. No server. Without `--count` there is one
 /// ship per length the size covers (`mixed`: every length towns use, smallest first).
@@ -75,12 +75,43 @@ pub async fn run_ships(args: &[String], out: Outputs) -> anyhow::Result<()> {
                 .with_tall_gallery(tall)
         }
     };
+    let fittings = match value("--fittings")? {
+        None => Fittings::default(),
+        Some("none") => Fittings::only(&[]),
+        Some("all") => Fittings::only(&Fitting::ALL),
+        Some(list) => {
+            let (mut kinds, mut figure) = (Vec::new(), None);
+            for name in list.split(',') {
+                if let Some(kind) = Fitting::ALL.into_iter().find(|f| f.name() == name) {
+                    kinds.push(kind);
+                } else if let Some((_, f, _)) = Figurehead::ALL.into_iter().find(|(n, ..)| *n == name) {
+                    kinds.push(Fitting::Figurehead);
+                    figure = Some(f);
+                } else {
+                    let known: Vec<&str> =
+                        Fitting::ALL.iter().map(|f| f.name()).chain(Figurehead::ALL.iter().map(|(n, ..)| *n)).collect();
+                    anyhow::bail!("unknown fitting {name} (all|none, or a list of {})", known.join(","));
+                }
+            }
+            let fittings = Fittings::only(&kinds);
+            figure.map_or(fittings, |f| fittings.with_figurehead(f))
+        }
+    };
+    let rigging = match value("--rigging")? {
+        None => None,
+        Some(name) => match RiggingMaterial::ALL.into_iter().find(|r| r.name() == name) {
+            Some(rigging) => Some(rigging),
+            None => anyhow::bail!("unknown rigging {name} (fence|fence-chain|bars-chain)"),
+        },
+    };
     let opts = ShowcaseOptions {
         culture,
         size,
         seed,
         count: positive("--count")?.map_or_else(|| size.lengths().len(), |n| n as usize),
         structures,
+        fittings,
+        rigging,
         px: positive("--px")?.unwrap_or(16),
         lighting: value("--light")?.map(Lighting::parse).transpose()?,
         out,

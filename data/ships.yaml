@@ -9,3 +9,5 @@ palettes:
   medieval: [ship_oak, ship_oak_spruce, ship_spruce]
   desert: [ship_acacia, ship_jungle, ship_birch]
   japanese: [ship_dark_mangrove, ship_spruce_mangrove]
+# Cultures whose ships can spread a striped awning over the deck.
+awnings: [desert, japanese]

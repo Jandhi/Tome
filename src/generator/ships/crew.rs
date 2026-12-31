@@ -99,8 +99,8 @@ pub fn crew_scenes(out: &ShipOutput, npc_data: &NpcData, rng: &mut RNG) -> Vec<A
         }
         for z in 1..=half {
             for &cell in &[(x, z), (x, -z)] {
-                if is_taken(&out.structures, cell.0, cell.1) {
-                    continue; // inside a cabin, or in the way of its door
+                if is_taken(&out.structures, cell.0, cell.1) || out.fittings.iter().any(|f| f.covered.contains(&cell)) {
+                    continue; // inside a cabin, on a fitting, or in the way of a door or ladder
                 }
                 if !rail.contains(&cell) && !hatches.contains(&cell) && Some(cell) != helm_cell {
                     candidates.push(cell);

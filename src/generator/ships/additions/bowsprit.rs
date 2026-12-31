@@ -34,7 +34,7 @@ use super::super::tuning::{
     BOWSPRIT_TIERED_REACH, PROW_FLARE_POW, RAKE_STAIR_FACE, REACH_FRACTION,
 };
 use super::super::{Placement, ShipDir, ShipCtx};
-use super::{DeckContext, DeckState, SizeTier};
+use super::{DeckContext, DeckState, Side, SizeTier};
 
 /// Upward rake of the spar, built from **full blocks + slabs only** (no stairs). A rake
 /// alternates a run of `flat_run` flat blocks with a group of `climb_run` one-block slab
@@ -449,6 +449,14 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
         }
         state.top_outline[xi] = state.top_outline[xi].max(hw);
         state.rail_outline[xi] = state.rail_outline[xi].max(hw);
+    }
+
+    let bevels = model.prow_bevel.iter().map(|c| (c.local, false));
+    for (c, plain) in model.prow.iter().map(|&c| (c, true)).chain(bevels).filter(|(c, _)| c.y >= water && c.z >= 0) {
+        let side = state.side.entry((c.x, c.y)).or_insert(Side::new(-1, false));
+        if c.z >= side.half {
+            *side = Side::new(c.z, plain);
+        }
     }
 
     state.bowsprit = Some(model);

@@ -100,6 +100,7 @@ impl Placement {
     }
 }
 
+pub use additions::fittings::{figurehead::Figurehead, BuiltFitting, Fitting, Fittings};
 pub use additions::{DeckAddition, RiggingMaterial, SailBillow, SailState, SizeTier};
 pub use hull::HullShape;
 use additions::bowsprit::BowspritModel;
@@ -150,11 +151,13 @@ pub struct ShipSpec {
     pub sail_state: SailState,
     /// Wind strength — deepest billow (blocks) of a deployed `Full` sail. `0.0` = flat.
     pub wind: f32,
-    /// What thin rigging lines (jib forestay + hangers) are built from. `None` = roll per
+    /// What thin rigging lines are built from. `None` = roll per
     /// ship by chance ([`RiggingMaterial::pick`]); `Some` forces it.
     pub rigging: Option<RiggingMaterial>,
     /// Which raised structures to build.
     pub structures: Structures,
+    /// Which small fittings to build.
+    pub fittings: Fittings,
 }
 
 /// Which of the optional deck structures a ship gets: `None` rolls by its size
@@ -242,10 +245,11 @@ impl ShipSpec {
             wind: tuning::SAIL_WIND,
             rigging: None,
             structures: Structures::default(),
+            fittings: Fittings::default(),
         }
     }
 
-    /// Force the rigging-line material (chain / fence). Leave unset to roll per ship.
+    /// Force the rigging-line material. Leave unset to roll per ship.
     pub fn with_rigging(mut self, rigging: RiggingMaterial) -> Self {
         self.rigging = Some(rigging);
         self
@@ -254,6 +258,12 @@ impl ShipSpec {
     /// Force structures on or off. Leave unset to roll them.
     pub fn with_structures(mut self, structures: Structures) -> Self {
         self.structures = structures;
+        self
+    }
+
+    /// Force fittings on or off. Leave unset to roll them.
+    pub fn with_fittings(mut self, fittings: Fittings) -> Self {
+        self.fittings = fittings;
         self
     }
 
@@ -314,6 +324,10 @@ pub struct ShipOutput {
     pub helm_stand: Option<Point3D>,
     /// The structures on the weather deck, in build order.
     pub structures: Vec<Structure>,
+    /// What the ship is rigged with.
+    pub rigging: RiggingMaterial,
+    /// The small fittings, in build order.
+    pub fittings: Vec<BuiltFitting>,
     /// Stage-3 interior levels (hold / gun deck) — the spaces connections + furnishing build into.
     pub levels: levels::ShipLevels,
     /// Local `(x, floor_y, z)` cells of the companionway hatches + stairs/ladders — kept clear by
@@ -381,8 +395,10 @@ pub async fn build_ship(
     //    main deck); the other additions still build for all sizes until their gating
     //    is wired up.
     let tier = SizeTier::from_length(spec.length);
-    // Rigging-line material: forced by the spec, else rolled per ship by chance.
-    let rigging = spec.rigging.unwrap_or_else(|| RiggingMaterial::pick(ctx.rng));
+    // Rigging-line material: forced by the spec, else rolled per ship by chance. Rolled either
+    // way, so forcing it leaves the rest of the ship as it was.
+    let rolled = RiggingMaterial::pick(ctx.rng);
+    let rigging = spec.rigging.unwrap_or(rolled);
     // Sails are tied to the footing: a ship resting on land is a hulk with bare yards
     // (`None`), while a ship afloat always carries canvas (a water ship never goes bare —
     // a `None` spec is bumped to `Full`).
@@ -427,10 +443,13 @@ pub async fn build_ship(
         }
         additions::build_addition(addition, ctx, &deck_ctx, &mut deck_state).await;
     }
-    drop(deck_ctx);
-
     // The bowsprit's solid prow buries the bow gun ports — re-stamp them so they re-open.
-    additions::restamp_gun_ports(ctx, &placement, &ship_palette, &deck_state).await;
+    additions::restamp_gun_ports(ctx, &placement, &ship_palette, &mut deck_state).await;
+    let fittings = additions::fittings::build(ctx, &deck_ctx, &mut deck_state, &spec.fittings).await;
+    if rigging != RiggingMaterial::Fence {
+        additions::rigging::chain_straights(ctx, &deck_ctx, &deck_state).await;
+    }
+    drop(deck_ctx);
 
     let bowsprit = deck_state.bowsprit;
     let railing = deck_state.railing;
@@ -450,6 +469,6 @@ pub async fn build_ship(
 
     ShipOutput {
         placement, keel, hull, rudder, deck, railing, bowsprit, masts, tier, weather_deck_y,
-        top_outline, helm_stand, structures, levels, hatch_cells, on_water,
+        top_outline, helm_stand, structures, rigging, fittings, levels, hatch_cells, on_water,
     }
 }

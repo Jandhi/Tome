@@ -17,6 +17,8 @@ use super::additions::{DeckAddition, SizeTier};
 #[serde(deny_unknown_fields)]
 pub struct ShipWoods {
     palettes: CulturePalettes,
+    /// Cultures whose ships spread an awning over the deck.
+    awnings: Vec<Culture>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -40,6 +42,11 @@ impl ShipWoods {
             }
         }
         Ok(woods)
+    }
+
+    /// Whether ships in this wood spread an awning.
+    pub fn has_awnings(&self, palette: &PaletteId) -> bool {
+        self.awnings.iter().any(|&culture| self.palettes(culture).contains(palette))
     }
 
     /// The palettes a ship of `culture` rolls among.

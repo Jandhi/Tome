@@ -11,7 +11,7 @@
 //! one is: new file + `pub mod x;` + a match arm in [`build_addition`]. The pipeline
 //! just iterates [`BUILD_ORDER`].
 
-use crate::util::HashMap;
+use crate::util::{HashMap, HashSet};
 
 use crate::generator::materials::{MaterialPlacer, Placer};
 use crate::geometry::Point3D;
@@ -28,11 +28,13 @@ pub mod additional_deck;
 pub mod bowsprit;
 pub mod companionway;
 pub mod deckhouse;
+pub mod fittings;
 pub mod forecastle;
 pub mod gallery;
 pub mod helm;
 pub mod masts;
 pub mod railing;
+pub mod rigging;
 pub mod structure;
 
 /// Mutable state threaded through the addition pipeline: the current **topmost open
@@ -59,6 +61,8 @@ pub struct DeckState {
     /// Gun-port cells `(cell, outward dir)` planned by the additional deck, kept so they
     /// can be **re-stamped after the bowsprit** (whose solid prow buries the bow ones).
     pub gun_ports: Vec<(Point3D, ShipDir)>,
+    /// The ship's side from the waterline course up, per `(x, y)`.
+    pub side: HashMap<(i32, i32), Side>,
     /// Whether the gun ports are trapdoor lids (`true`) or open holes (`false`).
     pub gun_ports_trapdoors: bool,
     /// `(x, z)` footprint of the companionway hatches + stair/ladder cells (local), so the later
@@ -71,6 +75,24 @@ pub struct DeckState {
     /// The structures standing on the weather deck. Everything built after them keeps off
     /// their cells and above their tops.
     pub structures: Vec<structure::Structure>,
+    /// Cells of the rigging lines, all built in fence.
+    pub rigging: HashSet<Point3D>,
+}
+
+/// The outermost cell of the ship's side at one station and height.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Side {
+    pub half: i32,
+    /// Whether it is a plain full block, not a stair, a ledge or a gun port.
+    pub plain: bool,
+    /// Whether trim covers the planking there.
+    pub dark: bool,
+}
+
+impl Side {
+    pub fn new(half: i32, plain: bool) -> Self {
+        Self { half, plain, dark: false }
+    }
 }
 
 impl DeckState {
@@ -84,7 +106,15 @@ impl DeckState {
             bowsprit: None,
             masts: None,
             gun_ports: Vec::new(),
+            side: hull
+                .top_half
+                .iter()
+                .enumerate()
+                .filter(|(_, &half)| half > 0)
+                .map(|(x, &half)| ((x as i32, deck.deck_y), Side::new(half, true)))
+                .collect(),
             gun_ports_trapdoors: false,
+            rigging: HashSet::default(),
             hatch_cells: Vec::new(),
             helm_stand: None,
             structures: Vec::new(),
@@ -157,7 +187,7 @@ impl SizeTier {
             // Required for every ship (above the minimum size).
             MainRailing | Masts => true,
             // Restricted from the smallest ships.
-            Bowsprit | AdditionalDeck | CargoHatch | HelmCapstan => self >= SizeTier::Medium,
+            Bowsprit | AdditionalDeck | CargoHatch | Helm => self >= SizeTier::Medium,
             // Only the larger ships.
             Forecastle | Gallery | Cabin => self >= SizeTier::Large,
         }
@@ -182,8 +212,8 @@ pub enum DeckAddition {
     Gallery,
     /// An enclosed cabin / deckhouse on deck.
     Cabin,
-    /// Ship's wheel (helm) + capstan.
-    HelmCapstan,
+    /// Ship's wheel (helm).
+    Helm,
     /// Cargo hatch(es) opening to the hold, with stairs/ladder down.
     CargoHatch,
 }
@@ -244,22 +274,40 @@ impl SailBillow {
     }
 }
 
-/// What thin **rigging lines** (the jib forestay + foot hangers, and later shrouds/stays)
-/// are built from — a `minecraft:chain` or a palette **fence** post. Chosen per ship by
-/// [`RiggingMaterial::pick`] (chance) or forced via `ShipSpec::with_rigging` (option).
+/// What thin **rigging lines** (the stays, the jib's foot hangers and the shrouds) are built
+/// from. Chosen per ship by [`RiggingMaterial::pick`] (chance) or forced via
+/// `ShipSpec::with_rigging` (option).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RiggingMaterial {
-    /// Iron chain (`minecraft:chain`).
-    Chain,
-    /// A wooden fence post drawn from the ship palette (matches the railing wood).
+    /// Wooden fence drawn from the ship palette (matches the railing wood).
     Fence,
+    /// The same fence at every step and corner, with iron chain along the straight runs
+    /// ([`rigging::chain_straights`]).
+    FenceAndChain,
+    /// Iron bars at the steps and corners, and the same chain.
+    BarsAndChain,
 }
 
 impl RiggingMaterial {
-    /// Roll a rigging material for a ship — [`RIGGING_CHAIN_CHANCE`] percent chain, else fence.
+    pub const ALL: [RiggingMaterial; 3] =
+        [RiggingMaterial::Fence, RiggingMaterial::FenceAndChain, RiggingMaterial::BarsAndChain];
+
+    /// The name `--rigging` takes and reports print.
+    pub fn name(self) -> &'static str {
+        match self {
+            RiggingMaterial::Fence => "fence",
+            RiggingMaterial::FenceAndChain => "fence-chain",
+            RiggingMaterial::BarsAndChain => "bars-chain",
+        }
+    }
+
+    /// Roll a ship's rigging: fence, unless one of the chain chances comes up.
     pub fn pick(rng: &mut crate::noise::RNG) -> RiggingMaterial {
-        if rng.rand_i32_range(0, 100) < super::tuning::RIGGING_CHAIN_CHANCE {
-            RiggingMaterial::Chain
+        let roll = rng.rand_i32_range(0, 100);
+        if roll < super::tuning::RIGGING_FENCE_CHAIN_CHANCE {
+            RiggingMaterial::FenceAndChain
+        } else if roll < super::tuning::RIGGING_FENCE_CHAIN_CHANCE + super::tuning::RIGGING_BARS_CHAIN_CHANCE {
+            RiggingMaterial::BarsAndChain
         } else {
             RiggingMaterial::Fence
         }
@@ -288,7 +336,7 @@ pub struct DeckContext<'a> {
     pub sail_state: SailState,
     /// Wind strength — deepest billow (blocks) of a deployed [`SailState::Full`] sail.
     pub wind: f32,
-    /// What thin rigging lines (jib forestay + hangers) are built from (chain / fence).
+    /// What thin rigging lines are built from.
     pub rigging: RiggingMaterial,
 }
 
@@ -311,7 +359,7 @@ pub const BUILD_ORDER: [DeckAddition; 9] = [
     DeckAddition::Cabin,
     DeckAddition::MainRailing,
     DeckAddition::Masts,
-    DeckAddition::HelmCapstan,
+    DeckAddition::Helm,
     // Companionways last: the hatch/stair placement avoids the mast columns and the helm, so it
     // needs those built first.
     DeckAddition::CargoHatch,
@@ -333,7 +381,7 @@ pub async fn build_addition(
         DeckAddition::MainRailing => railing::build(ctx, dc, state).await,
         DeckAddition::Bowsprit => bowsprit::build(ctx, dc, state).await,
         DeckAddition::Masts => masts::build(ctx, dc, state).await,
-        DeckAddition::HelmCapstan => helm::build(ctx, dc, state).await,
+        DeckAddition::Helm => helm::build(ctx, dc, state).await,
         DeckAddition::CargoHatch => companionway::build(ctx, dc, state).await,
         DeckAddition::Forecastle => forecastle::build(ctx, dc, state).await,
         DeckAddition::Gallery => gallery::build(ctx, dc, state).await,
@@ -380,7 +428,7 @@ pub async fn restamp_gun_ports(
     ctx: &mut ShipCtx<'_>,
     place: &Placement,
     ship_palette: &ShipPalette,
-    state: &DeckState,
+    state: &mut DeckState,
 ) {
     if state.gun_ports.is_empty() {
         return;
@@ -391,6 +439,10 @@ pub async fn restamp_gun_ports(
     if let Some(bowsprit) = &state.bowsprit {
         ports.extend(prow_side_ports(&bowsprit.prow, gun_row));
     }
+
+    // From here on only the ports in the outermost side count: the prow hides the ones behind it.
+    state.gun_ports = ports.clone();
+    state.gun_ports.retain(|(c, _)| state.side.get(&(c.x, c.y)).is_some_and(|side| side.half == c.z.abs()));
 
     if state.gun_ports_trapdoors {
         let material = ctx
