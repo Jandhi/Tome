@@ -25,7 +25,7 @@ use super::additions::bowsprit::bowsprit_reach;
 use super::hull::max_beam;
 use super::keel::keel_depth;
 use super::tuning::{DEFAULT_BEAM_RATIO, KEEL_CLEARANCE, SHIP_LENGTHS};
-use super::{build_ship, fleet, ShipCtx, ShipOutput, SizeTier, Structures};
+use super::{build_ship, fleet, ShipCtx, Fittings, RiggingMaterial, ShipOutput, SizeTier, Structures};
 
 /// Shortest and longest `--size <length>`: the smallest ship towns build, and the longest
 /// one the ship tests build.
@@ -101,6 +101,10 @@ pub struct ShowcaseOptions {
     pub count: usize,
     /// Which deck structures to force on or off.
     pub structures: Structures,
+    /// Which small fittings to force on or off.
+    pub fittings: Fittings,
+    /// What to rig the ships with, instead of rolling it.
+    pub rigging: Option<RiggingMaterial>,
     /// Pixels per block for the top-down and elevation views; iso tiles are twice this.
     pub px: u32,
     /// Light the exterior views (the dry hull and the cutaways stay unlit). `None` renders them unlit.
@@ -142,7 +146,7 @@ fn cell_size(length: i32) -> Point2D {
 /// Build the ships with the structures they roll. See [`build_fleet_with`].
 #[cfg(test)]
 pub async fn build_fleet(culture: Culture, size: ShipSize, seed: i64, count: usize) -> anyhow::Result<Fleet> {
-    build_fleet_with(culture, size, seed, count, Structures::default()).await
+    build_fleet_with(culture, size, seed, count, Structures::default(), Fittings::default(), None).await
 }
 
 /// Build the ships offline. Ship `i` draws from its own stream of the seed, so it gets the
@@ -153,6 +157,8 @@ pub async fn build_fleet_with(
     seed: i64,
     count: usize,
     structures: Structures,
+    fittings: Fittings,
+    rigging: Option<RiggingMaterial>,
 ) -> anyhow::Result<Fleet> {
     let data = LoadedData::load()?;
     let palettes = fleet::ship_palettes(&data, culture);
@@ -178,7 +184,8 @@ pub async fn build_fleet_with(
         let anchor = Point2D::new(corner.x + (cell.x - length) / 2, corner.y + cell.y / 2);
         let mut rng = RNG::from_seed_and_string(Seed(seed), &format!("ship{i}"));
         let (palette, spec) = fleet::roll_ship(&mut rng, &palettes, HEADING, length);
-        let spec = spec.with_structures(structures);
+        let mut spec = spec.with_structures(structures).with_fittings(fittings);
+        spec.rigging = rigging;
         let mut ship_rng = rng.derive();
         let mut ctx = ShipCtx::new(&mut editor, &data, palette, &mut ship_rng);
         let ship = build_ship(&mut ctx, &spec, anchor).await;
@@ -226,7 +233,7 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
     let out_dir = PathBuf::from("output/ships").join(&dir_name);
     std::fs::create_dir_all(&out_dir)?;
 
-    let mut fleet = build_fleet_with(opts.culture, opts.size, opts.seed, opts.count, opts.structures).await?;
+    let mut fleet = build_fleet_with(opts.culture, opts.size, opts.seed, opts.count, opts.structures, opts.fittings, opts.rigging).await?;
     let scene = &mut fleet.scene;
     scene.meta.insert("seed".into(), opts.seed.to_string());
     scene.meta.insert("source".into(), "ships".into());
@@ -264,10 +271,12 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
             .iter()
             .map(|t| format!("{} {}x{}x{}", t.kind.structure_name(), t.size.x, t.size.z, t.size.y))
             .collect();
+        let fittings: Vec<&str> = s.ship.fittings.iter().map(|f| f.name).collect();
         println!(
-            "{prefix}: length {} ({:?}), {}, {:?} hull, sails {:?}, beam {}, {masts} mast(s), on deck: {}, below deck: {}",
-            s.length, s.ship.tier, s.palette, s.ship.hull.shape, s.sails, s.ship.hull.max_beam,
+            "{prefix}: length {} ({:?}), {}, {:?} hull, sails {:?}, {} rigging, beam {}, {masts} mast(s), on deck: {}, fittings: {}, below deck: {}",
+            s.length, s.ship.tier, s.palette, s.ship.hull.shape, s.sails, s.ship.rigging.name(), s.ship.hull.max_beam,
             if structures.is_empty() { "nothing".into() } else { structures.join(", ") },
+            if fittings.is_empty() { "none".into() } else { fittings.join(", ") },
             if levels.is_empty() { "nothing".into() } else { levels.join(", ") },
         );
         records.push(serde_json::json!({
@@ -281,6 +290,8 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
             "keel_depth": s.ship.keel.depth,
             "masts": masts,
             "structures": structures,
+            "fittings": fittings,
+            "rigging": s.ship.rigging.name(),
             "levels": levels,
             "region": s.region,
             "renders": renders,

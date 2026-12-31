@@ -117,6 +117,7 @@ impl BlockID {
                     | "muddy_mangrove_roots"
                     | "hay_block"
                     | "chain"
+                    | "iron_chain"
                     | "ochre_froglight"
                     | "verdant_froglight"
                     | "pearlescent_froglight"

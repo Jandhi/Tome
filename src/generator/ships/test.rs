@@ -405,7 +405,7 @@ async fn jib_places_rigging_and_wool() {
     use crate::editor::World;
     use crate::generator::data::LoadedData;
     use crate::generator::materials::PaletteId;
-    use crate::generator::ships::{build_ship, RiggingMaterial, ShipCtx, ShipSpec};
+    use crate::generator::ships::{build_ship, Fittings, RiggingMaterial, ShipCtx, ShipSpec};
     use crate::geometry::{Cardinal, Point2D, Point3D, Rect3D};
     use crate::noise::RNG;
 
@@ -419,7 +419,7 @@ async fn jib_places_rigging_and_wool() {
         let world = World::synthetic_water(build_area, 50, 64);
         let mut editor = world.get_offline_editor();
         let mut rng = RNG::new(3);
-        let spec = ShipSpec::new(Cardinal::North, 46).with_rigging(rigging); // Huge → jib always
+        let spec = ShipSpec::new(Cardinal::North, 46).with_rigging(rigging).with_fittings(Fittings::only(&[])); // Huge → jib always
         let mut ctx = ShipCtx::new(&mut editor, &data, &palette, &mut rng);
         let _ship = build_ship(&mut ctx, &spec, Point2D::new(96, 96)).await;
         editor.flush_buffer().await;
@@ -444,7 +444,7 @@ async fn jib_places_rigging_and_wool() {
         (chains, fences, wool)
     }
 
-    let (chains, _fences, wool) = scan(RiggingMaterial::Chain).await;
+    let (chains, _fences, wool) = scan(RiggingMaterial::FenceAndChain).await;
     println!("jib scan (chain): chains={chains}, white_wool={wool}");
     assert!(chains > 0, "chain rigging: expected forestay/hanger chain blocks");
     assert!(wool > 0, "chain rigging: expected jib/sail wool blocks");
@@ -468,7 +468,7 @@ async fn jib_furled_is_rigging_only() {
     use crate::editor::World;
     use crate::generator::data::LoadedData;
     use crate::generator::materials::PaletteId;
-    use crate::generator::ships::{build_ship, RiggingMaterial, SailState, ShipCtx, ShipSpec};
+    use crate::generator::ships::{build_ship, Fittings, RiggingMaterial, SailState, ShipCtx, ShipSpec};
     use crate::geometry::{Cardinal, Point2D, Point3D, Rect3D};
     use crate::noise::RNG;
 
@@ -480,7 +480,7 @@ async fn jib_furled_is_rigging_only() {
         let mut editor = world.get_offline_editor();
         let mut rng = RNG::new(3);
         let spec = ShipSpec::new(Cardinal::North, 46)
-            .with_rigging(RiggingMaterial::Chain)
+            .with_rigging(RiggingMaterial::FenceAndChain).with_fittings(Fittings::only(&[]))
             .with_sail_state(state);
         let mut ctx = ShipCtx::new(&mut editor, &data, &palette, &mut rng);
         let _ship = build_ship(&mut ctx, &spec, Point2D::new(96, 96)).await;
@@ -521,7 +521,7 @@ async fn mast_stays_connect_tops() {
     use crate::editor::World;
     use crate::generator::data::LoadedData;
     use crate::generator::materials::PaletteId;
-    use crate::generator::ships::{build_ship, RiggingMaterial, ShipCtx, ShipSpec};
+    use crate::generator::ships::{build_ship, Fittings, RiggingMaterial, ShipCtx, ShipSpec};
     use crate::geometry::{Cardinal, Point2D, Point3D, Rect3D};
     use crate::noise::RNG;
 
@@ -531,7 +531,7 @@ async fn mast_stays_connect_tops() {
     let world = World::synthetic_water(build_area, 50, 64);
     let mut editor = world.get_offline_editor();
     let mut rng = RNG::new(7);
-    let spec = ShipSpec::new(Cardinal::North, 36).with_rigging(RiggingMaterial::Chain); // Large → 3 masts
+    let spec = ShipSpec::new(Cardinal::North, 36).with_rigging(RiggingMaterial::FenceAndChain).with_fittings(Fittings::only(&[])); // Large → 3 masts
     let mut ctx = ShipCtx::new(&mut editor, &data, &palette, &mut rng);
     let ship = build_ship(&mut ctx, &spec, Point2D::new(96, 96)).await;
     editor.flush_buffer().await;
@@ -553,13 +553,13 @@ async fn mast_stays_connect_tops() {
         for dy in -2..=2 {
             let local = Point3D::new(midx + dx, midy + dy, 0);
             if let Some(b) = editor.get_cached_block(ship.placement.to_world(local)) {
-                if b.id.as_str().contains("chain") {
+                if b.id.as_str().contains("chain") || b.id.as_str().contains("fence") {
                     found = true;
                 }
             }
         }
     }
-    assert!(found, "expected a mast-to-mast stay chain near the midpoint between the two mastheads");
+    assert!(found, "expected a mast-to-mast stay near the midpoint between the two mastheads");
 }
 
 /// The helm (ship's wheel) places its lectern base + trapdoor wheel on the deck.
