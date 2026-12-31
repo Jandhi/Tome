@@ -213,7 +213,7 @@ fn masthead_flags_have_no_floating_blocks() {
                 let seed = rng.rand_i32_range(0, 1000);
                 let sign = if rng.rand_i32_range(0, 2) == 0 { -1 } else { 1 }; // aft / forward
                 let model = build_masts_model(
-                    length, count, 0.0, 0, length / 4, false, false, phase, seed, sign, 4,
+                    length, count, 0.0, 0, length / 4, false, false, phase, seed, sign, 4, &[], &crate::generator::ships::additions::masts::stations(length, count),
                 );
                 for mast in &model.masts {
                     let occ: HashSet<(i32, i32, i32)> =
@@ -288,7 +288,7 @@ fn square_sails_largest_at_bottom() {
 
     for length in [20, 26, 32, 40, 46] {
         for count in [1, 2, 3] {
-            let model = build_masts_model(length, count, 0.0, 0, 5, false, false, 0.0, 0, 1, 4);
+            let model = build_masts_model(length, count, 0.0, 0, 5, false, false, 0.0, 0, 1, 4, &[], &crate::generator::ships::additions::masts::stations(length, count));
             for mast in &model.masts {
                 if mast.yards.len() < 2 {
                     continue;
@@ -361,7 +361,7 @@ fn spanker_sail_has_no_holes() {
     for length in [26, 32, 38, 44] {
         for count in [2, 3] {
             // spanker = true, so the aftmost mast carries one.
-            let model = build_masts_model(length, count, 0.0, 0, 5, true, false, 0.0, 0, 1, 4);
+            let model = build_masts_model(length, count, 0.0, 0, 5, true, false, 0.0, 0, 1, 4, &[], &crate::generator::ships::additions::masts::stations(length, count));
             for mast in &model.masts {
                 let Some(sp) = &mast.spanker else { continue };
                 assert!(!sp.sail.is_empty(), "len={length}: empty spanker sail");

@@ -2,10 +2,12 @@
 
 use crate::generator::buildings_v2::Culture;
 use crate::generator::ships::showcase::{run_showcase, ShipSize, ShowcaseOptions};
+use crate::generator::ships::{DeckAddition, Structures};
 use crate::outputs::Outputs;
 use crate::render::light::Lighting;
 
 /// `--ships [--culture medieval|desert|japanese] [--size small|medium|large|huge|mixed|<length>] [--seed n] [--count n] [--px n]
+/// [--structures all|none|[long-][tall-]gallery,[long-]forecastle,deckhouse]
 /// [--light day|night|dusk|<0..1>]`: build ships on open water and render each one close up,
 /// under `output/ships/<culture>-<size>-<seed>[-<light>]/`. No server. Without `--count` there is one
 /// ship per length the size covers (`mixed`: every length towns use, smallest first).
@@ -37,11 +39,48 @@ pub async fn run_ships(args: &[String], out: Outputs) -> anyhow::Result<()> {
         "japanese" => Culture::Japanese,
         other => anyhow::bail!("unknown --culture {other} (medieval|desert|japanese)"),
     };
+    let structures = match value("--structures")? {
+        None => Structures::default(),
+        Some("none") => Structures::only(&[]),
+        Some("all") => Structures::only(&DeckAddition::STRUCTURES.map(|(_, kind)| kind)),
+        Some(list) => {
+            // `long-` and `tall-` in front of a name ask for that version of it.
+            let (mut kinds, mut long, mut tall) = (Vec::new(), Vec::new(), false);
+            for item in list.split(',') {
+                let mut name = item;
+                let (mut is_long, mut is_tall) = (false, false);
+                loop {
+                    if let Some(rest) = name.strip_prefix("long-") {
+                        (name, is_long) = (rest, true);
+                    } else if let Some(rest) = name.strip_prefix("tall-") {
+                        (name, is_tall) = (rest, true);
+                    } else {
+                        break;
+                    }
+                }
+                let kind = DeckAddition::STRUCTURES.iter().find(|(n, _)| *n == name).map(|(_, kind)| *kind);
+                let Some(kind) = kind.filter(|&k| {
+                    (!is_long || k != DeckAddition::Cabin) && (!is_tall || k == DeckAddition::Gallery)
+                }) else {
+                    anyhow::bail!("unknown structure {item} (all|none, or a list of [long-][tall-]gallery,[long-]forecastle,deckhouse)");
+                };
+                kinds.push(kind);
+                if is_long {
+                    long.push(kind);
+                }
+                tall |= is_tall;
+            }
+            Structures::only(&kinds)
+                .with_long(long.contains(&DeckAddition::Gallery), long.contains(&DeckAddition::Forecastle))
+                .with_tall_gallery(tall)
+        }
+    };
     let opts = ShowcaseOptions {
         culture,
         size,
         seed,
         count: positive("--count")?.map_or_else(|| size.lengths().len(), |n| n as usize),
+        structures,
         px: positive("--px")?.unwrap_or(16),
         lighting: value("--light")?.map(Lighting::parse).transpose()?,
         out,

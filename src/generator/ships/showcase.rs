@@ -25,7 +25,7 @@ use super::additions::bowsprit::bowsprit_reach;
 use super::hull::max_beam;
 use super::keel::keel_depth;
 use super::tuning::{DEFAULT_BEAM_RATIO, KEEL_CLEARANCE, SHIP_LENGTHS};
-use super::{build_ship, fleet, ShipCtx, ShipOutput, SizeTier};
+use super::{build_ship, fleet, ShipCtx, ShipOutput, SizeTier, Structures};
 
 /// Shortest and longest `--size <length>`: the smallest ship towns build, and the longest
 /// one the ship tests build.
@@ -35,6 +35,8 @@ pub const LENGTH_RANGE: std::ops::RangeInclusive<i32> = 14..=100;
 const WATER_Y: i32 = 64;
 /// Water kept around each ship in its crops.
 const CROP_PAD: i32 = 3;
+/// Blocks shown above the weather deck in its own views, more where a structure stands taller.
+const DECK_VIEW_HEIGHT: i32 = 7;
 /// Every ship sails east, so its length runs across the image: the south elevation is the
 /// starboard side and the east one looks at the bow.
 const HEADING: Cardinal = Cardinal::East;
@@ -97,6 +99,8 @@ pub struct ShowcaseOptions {
     pub size: ShipSize,
     pub seed: i64,
     pub count: usize,
+    /// Which deck structures to force on or off.
+    pub structures: Structures,
     /// Pixels per block for the top-down and elevation views; iso tiles are twice this.
     pub px: u32,
     /// Light the exterior views (the dry hull and the cutaways stay unlit). `None` renders them unlit.
@@ -135,9 +139,21 @@ fn cell_size(length: i32) -> Point2D {
     )
 }
 
+/// Build the ships with the structures they roll. See [`build_fleet_with`].
+#[cfg(test)]
+pub async fn build_fleet(culture: Culture, size: ShipSize, seed: i64, count: usize) -> anyhow::Result<Fleet> {
+    build_fleet_with(culture, size, seed, count, Structures::default()).await
+}
+
 /// Build the ships offline. Ship `i` draws from its own stream of the seed, so it gets the
 /// same wood, hull shape and sails whatever the size or count.
-pub async fn build_fleet(culture: Culture, size: ShipSize, seed: i64, count: usize) -> anyhow::Result<Fleet> {
+pub async fn build_fleet_with(
+    culture: Culture,
+    size: ShipSize,
+    seed: i64,
+    count: usize,
+    structures: Structures,
+) -> anyhow::Result<Fleet> {
     let data = LoadedData::load()?;
     let palettes = fleet::ship_palettes(&data, culture);
     anyhow::ensure!(!palettes.is_empty(), "no ship palettes for {culture:?} (data/ships.yaml)");
@@ -162,6 +178,7 @@ pub async fn build_fleet(culture: Culture, size: ShipSize, seed: i64, count: usi
         let anchor = Point2D::new(corner.x + (cell.x - length) / 2, corner.y + cell.y / 2);
         let mut rng = RNG::from_seed_and_string(Seed(seed), &format!("ship{i}"));
         let (palette, spec) = fleet::roll_ship(&mut rng, &palettes, HEADING, length);
+        let spec = spec.with_structures(structures);
         let mut ship_rng = rng.derive();
         let mut ctx = ShipCtx::new(&mut editor, &data, palette, &mut ship_rng);
         let ship = build_ship(&mut ctx, &spec, anchor).await;
@@ -209,7 +226,7 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
     let out_dir = PathBuf::from("output/ships").join(&dir_name);
     std::fs::create_dir_all(&out_dir)?;
 
-    let mut fleet = build_fleet(opts.culture, opts.size, opts.seed, opts.count).await?;
+    let mut fleet = build_fleet_with(opts.culture, opts.size, opts.seed, opts.count, opts.structures).await?;
     let scene = &mut fleet.scene;
     scene.meta.insert("seed".into(), opts.seed.to_string());
     scene.meta.insert("source".into(), "ships".into());
@@ -236,13 +253,21 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
             .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
             .collect();
         renders.extend(render_dry(&fleet.dry, s, &prefix, &out_dir, opts.px)?);
+        renders.extend(render_deck(&fleet.scene, s, &prefix, &out_dir, opts.px)?);
         renders.extend(render_levels(&fleet.dry, s, &prefix, &out_dir, opts.px)?);
 
         let masts = s.ship.masts.as_ref().map_or(0, |m| m.masts.len());
         let levels: Vec<&str> = s.ship.levels.levels.iter().map(|l| l.name).collect();
+        let structures: Vec<String> = s
+            .ship
+            .structures
+            .iter()
+            .map(|t| format!("{} {}x{}x{}", t.kind.structure_name(), t.size.x, t.size.z, t.size.y))
+            .collect();
         println!(
-            "{prefix}: length {} ({:?}), {}, {:?} hull, sails {:?}, beam {}, {masts} mast(s), below deck: {}",
+            "{prefix}: length {} ({:?}), {}, {:?} hull, sails {:?}, beam {}, {masts} mast(s), on deck: {}, below deck: {}",
             s.length, s.ship.tier, s.palette, s.ship.hull.shape, s.sails, s.ship.hull.max_beam,
+            if structures.is_empty() { "nothing".into() } else { structures.join(", ") },
             if levels.is_empty() { "nothing".into() } else { levels.join(", ") },
         );
         records.push(serde_json::json!({
@@ -255,6 +280,7 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
             "beam": s.ship.hull.max_beam,
             "keel_depth": s.ship.keel.depth,
             "masts": masts,
+            "structures": structures,
             "levels": levels,
             "region": s.region,
             "renders": renders,
@@ -292,6 +318,22 @@ fn render_dry(dry: &Scene, s: &ShowcaseShip, prefix: &str, out_dir: &Path, px: u
     ] {
         let name = format!("{prefix}_dry_{view}.png");
         pm.save_png(out_dir.join(&name))?;
+        names.push(name);
+    }
+    Ok(names)
+}
+
+/// The weather deck from both ends, cut off below the sails that hide it from the other
+/// views. Returns the file names.
+fn render_deck(scene: &Scene, s: &ShowcaseShip, prefix: &str, out_dir: &Path, px: u32) -> anyhow::Result<Vec<String>> {
+    let (lo, mut hi) = (s.region.min(), s.region.max());
+    let tops = s.ship.structures.iter().flat_map(|t| t.tops.values()).map(|y| y + 1);
+    hi.y = s.ship.placement.origin.y + tops.fold(s.ship.weather_deck_y + DECK_VIEW_HEIGHT, i32::max);
+    let Some(g) = VoxelGrid::from_scene(scene, Some(Rect3D::from_points(lo, hi))) else { return Ok(Vec::new()) };
+    let mut names = Vec::new();
+    for (view, camera) in [("bow", IsoCamera::SouthEast), ("stern", IsoCamera::NorthWest)] {
+        let name = format!("{prefix}_deck_{view}.png");
+        render_iso_with(&g, camera, 2 * px, None)?.save_png(out_dir.join(&name))?;
         names.push(name);
     }
     Ok(names)

@@ -338,6 +338,62 @@ pub const MAST_NEST_HEIGHT_FRACTION: f32 = 0.70;
 pub const MAST_NEST_YARD_GAP: i32 = 2;
 
 // ===========================================================================
+// Structures on the weather deck (`additions/{gallery,forecastle,deckhouse}.rs`)
+// ===========================================================================
+// The minimums are what still reads as the structure in renders; below them it is never built.
+
+/// Chance (percent) of each structure on Large and Huge ships.
+pub const GALLERY_CHANCE_LARGE: i32 = 55;
+pub const GALLERY_CHANCE_HUGE: i32 = 75;
+pub const FORECASTLE_CHANCE_LARGE: i32 = 35;
+pub const FORECASTLE_CHANCE_HUGE: i32 = 50;
+pub const DECKHOUSE_CHANCE_LARGE: i32 = 20;
+pub const DECKHOUSE_CHANCE_HUGE: i32 = 30;
+
+/// Shortest ship (keel length) with a stern gallery.
+pub const GALLERY_MIN_SHIP: i32 = 32;
+/// Shortest and longest gallery (outside, along the deck): it ends short of the aft mast.
+pub const GALLERY_LENGTHS: std::ops::RangeInclusive<i32> = 4..=14;
+/// From this ship length on, the gallery steps up a second tier toward the stern.
+pub const GALLERY_TWO_TIER_SHIP: i32 = 41;
+/// Chance (percent) that it is a whole second storey, and the shortest one worth building
+/// (outside, along the deck). Mostly the long galleries have room.
+pub const GALLERY_STOREY_CHANCE: i32 = 50;
+pub const GALLERY_STOREY_MIN_LENGTH: i32 = 5;
+
+/// Shortest ship with a forecastle, and the smallest one (outside; the width is that of its aft wall).
+pub const FORECASTLE_MIN_SHIP: i32 = 38;
+pub const FORECASTLE_MIN_LENGTH: i32 = 5;
+pub const FORECASTLE_MIN_WIDTH: i32 = 7;
+/// Wall height between deck and roof.
+pub const FORECASTLE_WALL: i32 = 2;
+
+/// Chance (percent) that a gallery or forecastle is a long one, rolled for each, and the
+/// shortest ship with one.
+pub const LONG_STRUCTURE_CHANCE: i32 = 40;
+pub const LONG_STRUCTURE_MIN_SHIP: i32 = 38;
+/// How far the nearest mast moves toward the middle to make room for it, as a fraction of the
+/// ship's length. Larger = longer structures, but masts closer together.
+pub const LONG_STRUCTURE_FRACTION: f32 = 0.08;
+
+/// Shortest ship with a deckhouse.
+pub const DECKHOUSE_MIN_SHIP: i32 = 38;
+/// Outside lengths tried, longest first, and the least and most of half its width (`2` = 5 wide).
+pub const DECKHOUSE_LENGTHS: std::ops::RangeInclusive<i32> = 5..=7;
+pub const DECKHOUSE_HALF_WIDTHS: std::ops::RangeInclusive<i32> = 2..=3;
+/// Wall height between deck and roof.
+pub const DECKHOUSE_WALL: i32 = 2;
+/// Chance (percent) that its roof has a raised middle.
+pub const DECKHOUSE_RAISED_ROOF_CHANCE: i32 = 50;
+/// Clear cells kept to walk past on each side, and between the house and a mast.
+pub const DECKHOUSE_WALKWAY: i32 = 2;
+pub const DECKHOUSE_MAST_GAP: i32 = 2;
+
+/// How far a set sail bellies out from its yard, or the spanker from the centreline: what
+/// stands within this many blocks lifts the sail's foot.
+pub const SAIL_CLEAR_REACH: i32 = 5;
+
+// ===========================================================================
 // Railing (`additions/railing.rs`)
 // ===========================================================================
 
