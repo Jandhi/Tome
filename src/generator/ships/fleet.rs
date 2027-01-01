@@ -54,6 +54,33 @@ fn size_cap_for_body(world: &World, district_id: usize) -> i32 {
     }
 }
 
+/// The wood palettes a ship can be built from ([`SHIP_PALETTES`]) — one is rolled per ship
+/// for variety. The loader skips malformed/absent JSON *silently* (the load still succeeds),
+/// so a requested id can be missing: only the palettes that actually loaded are returned.
+pub fn ship_palettes(data: &LoadedData) -> Vec<Palette> {
+    SHIP_PALETTES
+        .iter()
+        .filter_map(|id| data.palettes.get(&PaletteId::from(*id)).cloned())
+        .collect()
+}
+
+/// Roll one ship's looks: its wood (one palette per vessel), hull shape and sails.
+/// `palettes` must not be empty.
+pub fn roll_ship<'a>(
+    rng: &mut RNG,
+    palettes: &'a [Palette],
+    heading: Cardinal,
+    length: i32,
+) -> (&'a Palette, ShipSpec) {
+    let palette = &palettes[rng.rand_i32_range(0, palettes.len() as i32) as usize];
+    let hull_shape = if rng.percent(50) { HullShape::Teardrop } else { HullShape::Oval };
+    let sail_state = if rng.percent(FURLED_CHANCE) { SailState::Furled } else { SailState::Full };
+    let spec = ShipSpec::new(heading, length)
+        .with_hull_shape(hull_shape)
+        .with_sail_state(sail_state);
+    (palette, spec)
+}
+
 /// Scatter ships onto every sufficiently large Water district in the build area.
 ///
 /// Deterministic for a given `seed`, independent of the town RNG stream. Returns the number
@@ -96,15 +123,10 @@ pub async fn scatter_ships(
     // land even where two adjacent water districts meet).
     let shore = shore_distance_field(editor.world(), size);
 
-    // The wood palettes a ship can be built from — one is rolled per ship for variety.
-    // The loader skips malformed/absent JSON *silently* (the load still succeeds), so a
-    // requested id can be missing: collect only the palettes that actually loaded, and bail
-    // gracefully if none did. This is the **last** pass in `generate_settlement`, so a panic here
-    // would throw away a fully-generated settlement (and skip its final flush).
-    let palettes: Vec<Palette> = SHIP_PALETTES
-        .iter()
-        .filter_map(|id| data.palettes.get(&PaletteId::from(*id)).cloned())
-        .collect();
+    // Bail gracefully if no ship palette loaded. This is the **last** pass in
+    // `generate_settlement`, so a panic here would throw away a fully-generated settlement
+    // (and skip its final flush).
+    let palettes = ship_palettes(data);
     if palettes.is_empty() {
         log::warn!("no ship palettes loaded ({:?}); skipping ship placement", SHIP_PALETTES);
         return (0, Vec::new());
@@ -191,14 +213,9 @@ async fn place_one_ship(
         let dir: Point2D = heading.into();
         let anchor = Point2D::new(centre.x - dir.x * (length / 2), centre.y - dir.y * (length / 2));
 
-        // Roll this ship's wood (only on a successful fit, so rejected attempts don't churn
-        // the stream). One palette per vessel.
-        let palette = &palettes[rng.rand_i32_range(0, palettes.len() as i32) as usize];
-        let hull_shape = if rng.percent(50) { HullShape::Teardrop } else { HullShape::Oval };
-        let sail_state = if rng.percent(FURLED_CHANCE) { SailState::Furled } else { SailState::Full };
-        let spec = ShipSpec::new(heading, length)
-            .with_hull_shape(hull_shape)
-            .with_sail_state(sail_state);
+        // Roll this ship's looks only on a successful fit, so rejected attempts don't churn
+        // the stream.
+        let (palette, spec) = roll_ship(rng, palettes, heading, length);
 
         let mut ship_rng = rng.derive();
         let mut ctx = ShipCtx::new(editor, data, palette, &mut ship_rng);

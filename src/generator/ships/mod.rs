@@ -22,6 +22,7 @@ pub mod blueprint;
 pub mod tuning;
 pub mod fleet;
 pub mod crew;
+pub mod showcase;
 
 #[cfg(test)]
 mod test;

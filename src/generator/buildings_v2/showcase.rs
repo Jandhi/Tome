@@ -35,7 +35,7 @@ use crate::render::grid::VoxelGrid;
 use crate::render::iso::{render_iso_with, IsoCamera};
 use crate::render::light::{LightMap, Lighting};
 use crate::render::lit::Lit;
-use crate::render::perspective::{contact_sheet, render_perspective_with, PerspectiveCamera, PerspectiveOptions};
+use crate::render::perspective::{contact_sheet, render_cutaway, render_perspective_with, PerspectiveCamera, PerspectiveOptions};
 use crate::render::topdown::render_topdown_with;
 use crate::outputs::Artifact;
 use crate::render::{render_views, RenderOptions, Scene};
@@ -1117,23 +1117,9 @@ pub fn render_house_closeups(
         };
         let Some(gc) = VoxelGrid::from_scene(source, Some(cut)) else { continue };
         // Unlit: a light map of the clipped grid would see sky through the missing roof.
-        // A near-top-down perspective: high above, tilted a little toward
-        // the north, narrow field of view (close to orthographic) and no
-        // fog, so walls and furniture keep some depth while the plan stays
-        // readable. The top-down keeps the plan exact.
-        let iso = {
-            let (lo, hi) = (gc.origin, Point3D::new(gc.origin.x + gc.nx, gc.origin.y + gc.ny, gc.origin.z + gc.nz));
-            let centre = [(lo.x + hi.x) as f32 / 2.0, (lo.y + hi.y) as f32 / 2.0, (lo.z + hi.z) as f32 / 2.0];
-            let extent = (gc.nx.max(gc.nz) as f32 + 4.0) * 1.15;
-            let fov: f32 = 25.0;
-            let dist = extent / 2.0 / (fov.to_radians() / 2.0).tan();
-            let tilt: f32 = 22.0f32.to_radians();
-            let eye = [centre[0], centre[1] + dist * tilt.cos(), centre[2] + dist * tilt.sin()];
-            let cam = PerspectiveCamera { eye, target: centre, fov_deg: fov };
-            let w = (extent * px as f32) as u32;
-            let opts = PerspectiveOptions { lighting: None, fog: false };
-            render_perspective_with(&gc, &cam, w, w * 3 / 4, &opts)?
-        };
+        // The tilted view gives walls and furniture some depth; the top-down
+        // keeps the plan exact.
+        let iso = render_cutaway(&gc, px, 0.75)?;
         let top = render_topdown_with(&gc, px, None)?;
         for (suffix, pm) in [("", &iso), ("_top", &top)] {
             let name = format!("{prefix}_cutaway_{level}{suffix}.png");

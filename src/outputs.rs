@@ -1,5 +1,5 @@
 //! Which artifacts a run writes, from `--out`. Settlement runs (`cargo run`,
-//! `cargo offline`) and `--houses` each have their own defaults; `--out` either
+//! `cargo offline`), `--houses` and `--ships` each have their own defaults; `--out` either
 //! replaces them with a list (`--out scene,renders`) or adjusts them with
 //! `+`/`-` (`--out +specs,-renders`). `all` and `none` work as list items.
 //! Parsed before generation starts, so a typo fails at once. A run only
@@ -12,9 +12,9 @@ pub enum Artifact {
     Snapshot,
     /// `settlement.scene`, every placed block.
     Scene,
-    /// The PNG views (top, iso, elevations). `--houses` always renders.
+    /// The PNG views (top, iso, elevations). `--houses` and `--ships` always render.
     Renders,
-    /// `metrics.json` for settlements, `houses.json` for `--houses`.
+    /// `metrics.json` for settlements, `houses.json` for `--houses`, `ships.json` for `--ships`.
     Metrics,
     /// One `*.spec.yaml` per house.
     Specs,
@@ -80,6 +80,11 @@ impl Outputs {
     /// What `--houses` writes without `--out`: everything but the viewer.
     pub fn houses_default() -> Outputs {
         Outputs::of(&[Artifact::Scene, Artifact::Renders, Artifact::Metrics, Artifact::Specs])
+    }
+
+    /// What `--ships` writes without `--out`: everything it can but the viewer.
+    pub fn ships_default() -> Outputs {
+        Outputs::of(&[Artifact::Scene, Artifact::Renders, Artifact::Metrics])
     }
 
     /// This set less `a`.
