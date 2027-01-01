@@ -240,6 +240,11 @@ pub struct BuildingContext {
     pub dormers: bool,
     /// Roof outline (eaves, verges, ridge) in the secondary roof material. Default as `dormers`.
     pub roof_trim: bool,
+    /// How the roof surface is shaded (`roof::finish`). None by default.
+    pub roof_gradient: roof::finish::RoofGradient,
+    /// Moss and weathering on the roof surface (`roof::finish::weather_roof`),
+    /// at the house's weathering level. Off by default.
+    pub roof_weathering: bool,
     /// A single back door on the wall opposite the front door, whatever the
     /// house's size (larger houses get one anyway): set by town placement when
     /// the house has a garden behind it. See `walls::place_back_door`.
@@ -289,6 +294,8 @@ impl BuildingContext {
             wetness: culture.home_climate().base_wetness(),
             dormers: culture.roof_detail(),
             roof_trim: culture.roof_detail(),
+            roof_gradient: Default::default(),
+            roof_weathering: false,
             back_door: false,
             base_y_override: None,
             seed: None,

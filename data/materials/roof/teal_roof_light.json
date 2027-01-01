@@ -1,0 +1,9 @@
+{
+    "id": "teal_roof_light",
+    "connections": {
+        "darker": "teal_roof"
+    },
+    "blocks": {
+        "block": "minecraft:stripped_warped_hyphae"
+    }
+}

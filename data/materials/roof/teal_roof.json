@@ -1,0 +1,12 @@
+{
+    "id": "teal_roof",
+    "connections": {
+        "lighter": "teal_roof_light",
+        "darker": "teal_roof_dark"
+    },
+    "blocks": {
+        "block": "minecraft:warped_planks",
+        "stairs": "minecraft:warped_stairs",
+        "slab": "minecraft:warped_slab"
+    }
+}

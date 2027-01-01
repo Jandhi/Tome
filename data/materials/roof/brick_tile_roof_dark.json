@@ -1,0 +1,12 @@
+{
+    "id": "brick_tile_roof_dark",
+    "connections": {},
+    "blocks": {
+        "block": {
+            "minecraft:bricks": 1,
+            "minecraft:terracotta": 1
+        },
+        "stairs": "minecraft:brick_stairs",
+        "slab": "minecraft:brick_slab"
+    }
+}

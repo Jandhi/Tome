@@ -1,0 +1,12 @@
+{
+    "id": "oak_roof_dark",
+    "connections": {},
+    "blocks": {
+        "block": {
+            "minecraft:jungle_planks": 1,
+            "minecraft:stripped_jungle_wood": 1
+        },
+        "stairs": "minecraft:jungle_stairs",
+        "slab": "minecraft:jungle_slab"
+    }
+}

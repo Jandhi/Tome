@@ -1,0 +1,14 @@
+{
+    "id": "brick_tile_roof_light",
+    "connections": {
+        "darker": "brick_tile_roof"
+    },
+    "blocks": {
+        "block": {
+            "minecraft:polished_granite": 1,
+            "minecraft:granite": 1
+        },
+        "stairs": "minecraft:polished_granite_stairs",
+        "slab": "minecraft:polished_granite_slab"
+    }
+}

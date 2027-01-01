@@ -1,0 +1,22 @@
+{
+    "id": "blackstone_tile_roof",
+    "connections": {
+        "darker": "blackstone_tile_roof_dark",
+        "lighter": "blackstone_tile_roof_light"
+    },
+    "blocks": {
+        "block": {
+            "minecraft:polished_blackstone_bricks": 1,
+            "minecraft:deepslate_tiles": 1
+        },
+        "stairs": {
+            "minecraft:polished_blackstone_brick_stairs": 1,
+            "minecraft:deepslate_tile_stairs": 1
+        },
+        "slab": {
+            "minecraft:polished_blackstone_brick_slab": 1,
+            "minecraft:deepslate_tile_slab": 1
+        },
+        "wall": "minecraft:polished_blackstone_brick_wall"
+    }
+}

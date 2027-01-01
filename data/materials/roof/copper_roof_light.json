@@ -1,0 +1,11 @@
+{
+    "id": "copper_roof_light",
+    "connections": {
+        "darker": "copper_roof"
+    },
+    "blocks": {
+        "block": "minecraft:waxed_oxidized_cut_copper",
+        "stairs": "minecraft:waxed_oxidized_cut_copper_stairs",
+        "slab": "minecraft:waxed_oxidized_cut_copper_slab"
+    }
+}

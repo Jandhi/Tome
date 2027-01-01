@@ -1,0 +1,14 @@
+{
+    "id": "acacia_roof_light",
+    "connections": {
+        "darker": "acacia_roof"
+    },
+    "blocks": {
+        "block": {
+            "minecraft:jungle_planks": 1,
+            "minecraft:stripped_jungle_wood": 1
+        },
+        "stairs": "minecraft:jungle_stairs",
+        "slab": "minecraft:jungle_slab"
+    }
+}

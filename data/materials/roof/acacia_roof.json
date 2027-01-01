@@ -1,0 +1,15 @@
+{
+    "id": "acacia_roof",
+    "connections": {
+        "lighter": "acacia_roof_light",
+        "darker": "acacia_roof_dark"
+    },
+    "blocks": {
+        "block": {
+            "minecraft:acacia_planks": 3,
+            "minecraft:stripped_acacia_wood": 2
+        },
+        "stairs": "minecraft:acacia_stairs",
+        "slab": "minecraft:acacia_slab"
+    }
+}

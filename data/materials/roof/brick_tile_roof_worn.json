@@ -1,0 +1,23 @@
+{
+    "id": "brick_tile_roof_worn",
+    "connections": {},
+    "blocks": {
+        "block": {
+            "minecraft:granite": 3,
+            "minecraft:mud_bricks": 3,
+            "minecraft:bricks": 2,
+            "minecraft:packed_mud": 1
+        },
+        "stairs": {
+            "minecraft:granite_stairs": 3,
+            "minecraft:mud_brick_stairs": 3,
+            "minecraft:brick_stairs": 2
+        },
+        "slab": {
+            "minecraft:granite_slab": 3,
+            "minecraft:mud_brick_slab": 3,
+            "minecraft:brick_slab": 2
+        },
+        "wall": "minecraft:mud_brick_wall"
+    }
+}

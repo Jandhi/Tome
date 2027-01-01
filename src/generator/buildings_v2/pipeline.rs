@@ -266,6 +266,7 @@ pub async fn build_house(
     let (gable_doorways, roof_heightmaps, dormer_count) = place_roof(&mut ctx.on(&mut seed.stream("roof.blocks")), seed, &frame, roof_style, roof_detail).await;
     let roof_cells = ctx.editor.stop_recording();
     shell.extend(roof_cells.iter().copied());
+    super::roof::finish::shade_roof(&mut ctx.on(&mut seed.stream("roof.gradient.blocks")), seed, &roof_cells, bctx.roof_gradient).await;
     if has_attic {
         clear_attic_stair_headroom(ctx, &frame, &floor_plan).await;
     }
@@ -447,6 +448,10 @@ pub async fn build_house(
             damage
         }
     };
+    if bctx.roof_weathering {
+        let age = bctx.weathering.age() * cond.weathering_scale();
+        super::roof::finish::weather_roof(&mut ctx.on(&mut seed.stream("roof.weathering.blocks")), seed, &roof_cells, age).await;
+    }
 
     // Drop any anchor whose feet sit in a doorway — the interior cell directly
     // behind a door (where someone stepping through stands) or the exterior cell

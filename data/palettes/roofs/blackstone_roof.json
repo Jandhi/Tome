@@ -1,6 +1,6 @@
 {
   "id" : "blackstone_roof",
 
-  "primary_roof" : "polished_blackstone_bricks",
+  "primary_roof" : "blackstone_tile_roof",
   "secondary_roof" : "polished_blackstone"
 }

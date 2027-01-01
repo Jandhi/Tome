@@ -1,0 +1,19 @@
+{
+    "id": "spruce_roof",
+    "connections": {
+        "lighter": "spruce_roof_light",
+        "darker": "spruce_roof_dark"
+    },
+    "blocks": {
+        "block": {
+            "minecraft:spruce_planks": 3,
+            "minecraft:stripped_spruce_wood": 2
+        },
+        "stairs": "minecraft:spruce_stairs",
+        "slab": "minecraft:spruce_slab",
+        "fence": "minecraft:spruce_fence",
+        "trapdoor": "minecraft:spruce_trapdoor",
+        "button": "minecraft:spruce_button",
+        "pressure_plate": "minecraft:spruce_pressure_plate"
+    }
+}
