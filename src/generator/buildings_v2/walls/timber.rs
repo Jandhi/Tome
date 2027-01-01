@@ -577,6 +577,6 @@ pub(super) fn stud_indices(length: u32, spacing: u32) -> Vec<u32> {
 /// Returns true if a block of the given material id accepts an `axis`
 /// blockstate. Delegates to [`BlockID::is_axis_block`] so the namespace handling
 /// and the axis-block list live in one place.
-fn material_supports_axis(id: &str) -> bool {
+pub(super) fn material_supports_axis(id: &str) -> bool {
     crate::minecraft::BlockID::from(id).is_axis_block()
 }

@@ -109,6 +109,8 @@ pub struct HouseOutput {
     pub roof_style: RoofStyle,
     pub size_class: SizeClass,
     pub timber_pattern: TimberPattern,
+    /// The floor-line ledge pattern (drawn even when timber details are off).
+    pub ledge: super::LedgePattern,
     /// Candidate per-room NPC standing positions (solo scenes), emitted after
     /// furnishing. The settlement's population pass picks how many to staff.
     pub npc_anchors: Vec<AnchorScene>,
@@ -236,8 +238,14 @@ pub async fn build_house(
         Culture::Japanese => (WallInfill::TimberPanels, WallInfill::TimberPanels),
         _ => (WallInfill::StoneBase, WallInfill::Solid),
     };
+    // Debug: `TOME_FRAME_ONLY=1` leaves the wall infill and the openings
+    // (glass, doors) out, so renders show only the timber frame and the
+    // depth details, to check they meet.
+    let frame_only = std::env::var("TOME_FRAME_ONLY").is_ok_and(|v| v != "0");
     ctx.editor.start_recording();
-    place_wall_infill(&mut ctx.on(&mut seed.stream("walls.blocks")), &wall_segs, &ground_infill, &upper_infill).await;
+    if !frame_only {
+        place_wall_infill(&mut ctx.on(&mut seed.stream("walls.blocks")), &wall_segs, &ground_infill, &upper_infill).await;
+    }
     let wall_fill = ctx.editor.stop_recording();
     shell.extend(wall_fill.iter().copied());
 
@@ -325,8 +333,18 @@ pub async fn build_house(
     place_windows(&mut wall_segs, &interior_wall_cells, &mut seed.stream("windows"));
     mark_windows(&mut room_plan, &wall_segs);
     ctx.editor.start_recording();
-    place_openings(&mut ctx.on(&mut seed.stream("curtains")), &wall_segs, window_fill, bctx.culture).await;
+    if !frame_only {
+        place_openings(&mut ctx.on(&mut seed.stream("curtains")), &wall_segs, window_fill, bctx.culture).await;
+    }
     shell.extend(ctx.editor.stop_recording());
+    // Timber outside the wall plane, once roof and openings are in so it only
+    // fills the air they leave. Part of the shell, so it weathers with it.
+    let ledge = bctx.ledge.unwrap_or_else(|| super::LedgePattern::pick(&mut seed.stream("ledge")));
+    if bctx.timber_details {
+        ctx.editor.start_recording();
+        super::walls::place_depth_details(&mut ctx.on(&mut seed.stream("depth.blocks")), &frame, &wall_segs, ledge).await;
+        shell.extend(ctx.editor.stop_recording());
+    }
     // Weathering runs once the shell is complete (it needs the windows for
     // drip stains) and reads each block back as finally placed. A ruin
     // weathers what is left once it has collapsed, below.
@@ -493,6 +511,7 @@ pub async fn build_house(
         roof_style,
         size_class,
         timber_pattern,
+        ledge,
         npc_anchors,
         weathering: weathered.stats,
         weathering_scores: weathered.scores,
