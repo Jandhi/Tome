@@ -49,6 +49,12 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
             let mut floor_rng = ctx.rng.derive();
             let mut floor = MaterialPlacer::new(Placer::new(&ctx.data.materials, &mut floor_rng), deck_mat.clone());
             for (x, &h) in level.outline.iter().enumerate() {
+                // `0` is either a hold one block wide or no hold at all. Skip the latter: past the
+                // bow's upward curve its plank would stick out into the water.
+                let above = level.floor_y + 1;
+                if h == 0 && !dc.hull.interior.iter().any(|c| c.x == x as i32 && c.y == above) {
+                    continue;
+                }
                 for z in -h..=h {
                     floor
                         .place_block(ctx.editor, dc.placement.to_world(Point3D::new(x as i32, level.floor_y, z)), BlockForm::Block, None, None)

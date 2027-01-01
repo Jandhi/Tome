@@ -1543,3 +1543,60 @@ async fn scatter_ships_live() {
 
     editor.flush_buffer().await;
 }
+
+/// Hold floors stay inside the ship: no plank sticks out past the hull (the bow curves up, so a
+/// floor laid too far forward ends in open water), and a hold one block wide still gets its floor.
+#[tokio::test]
+async fn hold_floors_stay_inside_the_hull() {
+    use crate::editor::World;
+    use crate::generator::data::LoadedData;
+    use crate::generator::materials::PaletteId;
+    use crate::generator::ships::tuning::SHIP_LENGTHS;
+    use crate::generator::ships::{build_ship, HullShape, ShipCtx, ShipSpec};
+    use crate::geometry::{Cardinal, Point2D, Point3D, Rect3D};
+    use crate::noise::RNG;
+    use crate::util::HashSet;
+
+    let data = LoadedData::load().expect("data");
+    let palette = data.palettes.get(&PaletteId::from("ship_oak")).expect("ship_oak palette").clone();
+    let build_area = Rect3D::from_points(Point3D::new(0, 0, 0), Point3D::new(95, 127, 63));
+    let mut narrow = 0;
+    for &length in SHIP_LENGTHS {
+        for shape in [HullShape::Teardrop, HullShape::Oval] {
+            let mut editor = World::synthetic_water(build_area, 50, 64).get_offline_editor();
+            let mut rng = RNG::new(7);
+            let spec = ShipSpec::new(Cardinal::East, length).with_hull_shape(shape);
+            let ship = build_ship(&mut ShipCtx::new(&mut editor, &data, &palette, &mut rng), &spec, Point2D::new(16, 32)).await;
+
+            // Every cell of the hull (shell and hollow), keel and prow.
+            let mut own: HashSet<Point3D> = ship.hull.cells.iter().chain(&ship.hull.interior).copied().collect();
+            own.extend(ship.hull.bevel.iter().map(|b| b.local));
+            own.extend(ship.keel.cells.iter().map(|c| c.local));
+            let bowsprit = ship.bowsprit.as_ref().expect("every ship has a bowsprit");
+            own.extend(bowsprit.prow.iter().copied());
+            own.extend(bowsprit.prow_bevel.iter().map(|c| c.local));
+
+            let solid = |cell: Point3D| {
+                editor.try_get_block(ship.placement.to_world(cell)).is_some_and(|b| !b.id.is_air() && !b.id.is_water())
+            };
+            for level in ship.levels.levels.iter().filter(|l| l.name != "gun_deck") {
+                for (x, &h) in level.outline.iter().enumerate() {
+                    for z in -h..=h {
+                        let cell = Point3D::new(x as i32, level.floor_y, z);
+                        assert!(
+                            own.contains(&cell) || !solid(cell),
+                            "{shape:?} ship of length {length}: {} floor sticks out of the hull at {cell:?}", level.name,
+                        );
+                    }
+                    let centre = Point3D::new(x as i32, level.floor_y, 0);
+                    let above = Point3D::new(centre.x, centre.y + 1, 0);
+                    if h == 0 && ship.hull.interior.contains(&above) && !ship.hatch_cells.contains(&centre) {
+                        narrow += 1;
+                        assert!(solid(centre), "{shape:?} ship of length {length}: no floor under {above:?}");
+                    }
+                }
+            }
+        }
+    }
+    assert!(narrow > 0, "expected some holds to narrow to one block");
+}
