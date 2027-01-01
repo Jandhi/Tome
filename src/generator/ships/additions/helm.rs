@@ -3,9 +3,10 @@
 //!   - a **fence** post on top,
 //!   - an **open trapdoor** standing vertical on top as the **wheel**.
 //!
-//! Placed on the centreline a short way forward of the stern, on the topmost open deck. Blocks are
-//! hardcoded oak for now (the ship palette is `ship_oak`), like the quartz/wool sails — a palette
-//! role can replace them later. Built for all ships for now (Medium+ gating deferred, like masts).
+//! Placed on the centreline a short way forward of the stern, on the topmost open deck. The post
+//! and the wheel are palette wood; the lectern only comes in oak. Built for all ships for now (Medium+ gating deferred, like masts).
+
+use std::collections::HashMap;
 
 use crate::geometry::Point3D;
 use crate::minecraft::string_to_block;
@@ -74,9 +75,18 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
     // cell one step toward the stern at the fence-top height. A trapdoor hinges to the block on the
     // side **opposite** its `facing`, so `facing=stern` hinges it onto the **fence** (its bow side)
     // — attached, not floating — with the vertical disc standing on the stern side as the wheel.
-    if let Some(b) =
-        string_to_block(&format!("minecraft:oak_trapdoor[facing={stern},half=top,open=true]"))
-    {
-        ctx.editor.place_block(&b, place.to_world(Point3D::new(hx - 1, base_y + 2, 0))).await;
+    if let Some(id) = ctx.palette.get_block(
+        dc.ship_palette.role(ShipPart::Trim),
+        &crate::minecraft::BlockForm::Trapdoor,
+        &ctx.data.materials,
+        &mut rng,
+    ) {
+        let state = HashMap::from([
+            ("facing".to_string(), stern),
+            ("half".to_string(), "top".to_string()),
+            ("open".to_string(), "true".to_string()),
+        ]);
+        let wheel = crate::minecraft::Block::new(id.clone(), Some(state), None);
+        ctx.editor.place_block(&wheel, place.to_world(Point3D::new(hx - 1, base_y + 2, 0))).await;
     }
 }

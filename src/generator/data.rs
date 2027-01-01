@@ -16,6 +16,8 @@ pub struct LoadedData {
     pub furniture : FurnitureData,
     pub paint_palettes : HashMap<PaintPaletteId, PaintPalette>,
     pub npc_data : NpcData,
+    /// Which palettes each culture's ships are built from (`data/ships.yaml`).
+    pub ship_woods : crate::generator::ships::palette::ShipWoods,
     /// Building conditions' odds and rates (`data/conditions.yaml`).
     pub conditions : crate::generator::buildings_v2::condition::ConditionData,
 }
@@ -34,8 +36,12 @@ impl LoadedData {
         let npc_data = NpcData::load()?;
         npc_data.validate(&structures)?;
 
+        let palettes = Palette::load()?;
+        let ship_woods = crate::generator::ships::palette::ShipWoods::load(&palettes)?;
+
         Ok(Self {
-            palettes: Palette::load()?,
+            palettes,
+            ship_woods,
             materials: Material::load()?,
             structures,
             wall_components: WallComponent::load()?,

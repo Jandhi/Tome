@@ -386,21 +386,51 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
         .get_material(dc.ship_palette.role(ShipPart::Spar))
         .expect("Spar role missing from base palette")
         .clone();
-    let mut placer_rng = ctx.rng.derive();
-    let mut placer = MaterialPlacer::new(Placer::new(&ctx.data.materials, &mut placer_rng), material);
+    let mut spar_rng = ctx.rng.derive();
+    // The prow carries on the woods of the hull and topsides behind it.
+    let parts = [ShipPart::LowerHull, ShipPart::waterline(dc.hull.length), ShipPart::Topside, ShipPart::Trim, ShipPart::Deck];
+    let mut prow_rngs = parts.map(|_| spar_rng.derive());
+    let mut prow_placers: Vec<MaterialPlacer> = prow_rngs
+        .iter_mut()
+        .zip(parts)
+        .map(|(rng, part)| {
+            let material = dc.ship_palette.material(ctx.palette, part);
+            MaterialPlacer::new(Placer::new(&ctx.data.materials, rng), material)
+        })
+        .collect();
+    let mut spars = MaterialPlacer::new(Placer::new(&ctx.data.materials, &mut spar_rng), material);
     let place = dc.placement;
+    let water = dc.deck.deck_y;
+    let side_part = |y: i32| match y.cmp(&water) {
+        std::cmp::Ordering::Less => ShipPart::LowerHull,
+        std::cmp::Ordering::Equal => ShipPart::waterline(dc.hull.length),
+        std::cmp::Ordering::Greater => ShipPart::Topside,
+    };
+    let index = |part: ShipPart| parts.iter().position(|&p| p == part).expect("every prow part has a placer");
 
     // Solid prow fill (full blocks — no interior).
     for &cell in &model.prow {
-        placer
+        prow_placers[index(side_part(cell.y))]
             .place_block(ctx.editor, place.to_world(cell), BlockForm::Block, None, None)
             .await;
     }
 
-    // Prow underside bevel (stairs) + spar (block/slab beam).
-    for cell in model.prow_bevel.iter().chain(model.spar.iter()) {
+    // Prow bevels: at deck level the rim (stairs) and the deck surface (slabs), else the sides.
+    for cell in &model.prow_bevel {
+        let part = match cell.form {
+            _ if cell.local.y != state.top_y => side_part(cell.local.y),
+            BlockForm::Slab => ShipPart::Deck,
+            _ => ShipPart::Trim,
+        };
         let st = cell_state(cell, place);
-        placer
+        prow_placers[index(part)]
+            .place_block(ctx.editor, place.to_world(cell.local), cell.form, st.as_ref(), None)
+            .await;
+    }
+    // The spar (block/slab beam).
+    for cell in &model.spar {
+        let st = cell_state(cell, place);
+        spars
             .place_block(ctx.editor, place.to_world(cell.local), cell.form, st.as_ref(), None)
             .await;
     }

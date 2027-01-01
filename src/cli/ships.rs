@@ -1,12 +1,13 @@
 //! `--ships`: render individual ships.
 
+use crate::generator::buildings_v2::Culture;
 use crate::generator::ships::showcase::{run_showcase, ShipSize, ShowcaseOptions};
 use crate::outputs::Outputs;
 use crate::render::light::Lighting;
 
-/// `--ships [--size small|medium|large|huge|mixed|<length>] [--seed n] [--count n] [--px n]
+/// `--ships [--culture medieval|desert|japanese] [--size small|medium|large|huge|mixed|<length>] [--seed n] [--count n] [--px n]
 /// [--light day|night|dusk|<0..1>]`: build ships on open water and render each one close up,
-/// under `output/ships/<size>-<seed>[-<light>]/`. No server. Without `--count` there is one
+/// under `output/ships/<culture>-<size>-<seed>[-<light>]/`. No server. Without `--count` there is one
 /// ship per length the size covers (`mixed`: every length towns use, smallest first).
 pub async fn run_ships(args: &[String], out: Outputs) -> anyhow::Result<()> {
     // A flag's value, refusing a missing one (`--size --seed 3`) instead of
@@ -30,7 +31,14 @@ pub async fn run_ships(args: &[String], out: Outputs) -> anyhow::Result<()> {
         Some(v) => v.parse().map_err(|_| anyhow::anyhow!("--seed takes a whole number, not {v}"))?,
         None => 42,
     };
+    let culture = match value("--culture")?.unwrap_or("medieval") {
+        "medieval" => Culture::Medieval,
+        "desert" => Culture::Desert,
+        "japanese" => Culture::Japanese,
+        other => anyhow::bail!("unknown --culture {other} (medieval|desert|japanese)"),
+    };
     let opts = ShowcaseOptions {
+        culture,
         size,
         seed,
         count: positive("--count")?.map_or_else(|| size.lengths().len(), |n| n as usize),

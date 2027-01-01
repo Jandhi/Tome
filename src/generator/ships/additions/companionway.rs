@@ -26,6 +26,15 @@ enum Connector {
     Ladder { cx: i32, cz: i32 },
 }
 
+/// A closed hatch lid flush with the deck, opening toward `facing`.
+fn lid_state(facing: &str) -> HashMap<String, String> {
+    HashMap::from([
+        ("half".to_string(), "top".to_string()),
+        ("open".to_string(), "false".to_string()),
+        ("facing".to_string(), facing.to_string()),
+    ])
+}
+
 pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut DeckState) {
     let deck_y = dc.deck.deck_y;
     let levels = build_ship_levels(dc.hull, deck_y, state.top_y);
@@ -39,6 +48,8 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
         .get_material(dc.ship_palette.role(ShipPart::Deck))
         .expect("Deck role missing")
         .clone();
+
+    let lid_mat = dc.ship_palette.material(ctx.palette, ShipPart::Trim);
 
     let air = string_to_block("minecraft:air");
     let top_y = state.top_y; // the open weather deck (its hatch gets openable trapdoor lids)
@@ -75,6 +86,8 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
             }
             Connector::Ladder { cx, cz } => {
                 let mut placer_rng = ctx.rng.derive();
+                let mut lid_rng = placer_rng.derive();
+                let mut lids = MaterialPlacer::new(Placer::new(&ctx.data.materials, &mut lid_rng), lid_mat.clone());
                 let mut placer = MaterialPlacer::new(Placer::new(&ctx.data.materials, &mut placer_rng), deck_mat.clone());
                 // Backing post (planks) one step toward the bow, so the ladder has something to
                 // hang on; the ladder faces the stern (away from the post).
@@ -87,11 +100,14 @@ pub async fn build(ctx: &mut ShipCtx<'_>, dc: &DeckContext<'_>, state: &mut Deck
                 }
                 // Opening: openable trapdoor lid on the weather deck, else a plain hole.
                 if is_weather {
-                    if let Some(td) = string_to_block(&format!(
-                        "minecraft:oak_trapdoor[half=top,open=false,facing={face}]"
-                    )) {
-                        ctx.editor.place_block_forced(&td, dc.placement.to_world(Point3D::new(cx, level.ceiling_y, cz))).await;
-                    }
+                    lids.place_block_forced(
+                        ctx.editor,
+                        dc.placement.to_world(Point3D::new(cx, level.ceiling_y, cz)),
+                        BlockForm::Trapdoor,
+                        Some(&lid_state(&face)),
+                        None,
+                    )
+                    .await;
                 } else if let Some(a) = &air {
                     ctx.editor.place_block_forced(a, dc.placement.to_world(Point3D::new(cx, level.ceiling_y, cz))).await;
                 }
@@ -166,6 +182,9 @@ async fn place_stair_flight(
     let air = string_to_block("minecraft:air");
 
     let mut rng = ctx.rng.derive();
+    let mut lid_rng = rng.derive();
+    let lid_mat = dc.ship_palette.material(ctx.palette, ShipPart::Trim);
+    let mut lids = MaterialPlacer::new(Placer::new(&ctx.data.materials, &mut lid_rng), lid_mat);
     let mut placer = MaterialPlacer::new(Placer::new(&ctx.data.materials, &mut rng), deck_mat.clone());
 
     let rsu: HashMap<String, String> = HashMap::from([("facing".to_string(), face.clone())]);
@@ -190,11 +209,14 @@ async fn place_stair_flight(
     // Hatch opening over the top three steps (headroom to walk down).
     for x in [hx, hx + 1, hx + 2] {
         if is_weather {
-            if let Some(td) = string_to_block(&format!(
-                "minecraft:oak_trapdoor[half=top,open=false,facing={lid_face}]"
-            )) {
-                ctx.editor.place_block_forced(&td, place.to_world(Point3D::new(x, level.ceiling_y, cz))).await;
-            }
+            lids.place_block_forced(
+                ctx.editor,
+                place.to_world(Point3D::new(x, level.ceiling_y, cz)),
+                BlockForm::Trapdoor,
+                Some(&lid_state(&lid_face)),
+                None,
+            )
+            .await;
         } else if let Some(a) = &air {
             ctx.editor.place_block_forced(a, place.to_world(Point3D::new(x, level.ceiling_y, cz))).await;
         }

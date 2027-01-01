@@ -1,0 +1,12 @@
+{
+  "id" : "ship_oak_spruce",
+
+  "primary_wood" : "oak_planks",
+  "secondary_wood" : "spruce_planks",
+  "accent" : "dark_oak_planks",
+  "ground_floor" : "birch_planks",
+  "wood_pillar" : "spruce_log",
+
+  "primary_color" : "brown",
+  "secondary_color" : "white"
+}

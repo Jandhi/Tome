@@ -433,11 +433,6 @@ pub const MIN_WATER_CELLS: usize = 150;
 /// every water body is populated; lower leaves some empty for variety.
 pub const SHIP_CHANCE_PER_DISTRICT: i32 = 50;
 
-/// Ship wood palette ids (under `data/palettes/ships/`) the fleet pass rolls among — one
-/// per ship, for hull-colour variety. Ids missing from the loaded data are skipped, so
-/// trimming this list (or a palette file) degrades gracefully. Not yet style/culture-tied.
-pub const SHIP_PALETTES: &[&str] = &["ship_oak", "ship_dark", "ship_spruce"];
-
 /// Sailors (*beyond* the lone captain) seated on an afloat ship's weather deck, by size
 /// tier — capped at placement to the deck cells that actually fit. Small boats run a
 /// skeleton crew; a great ship is fully manned. (Crew *looks* and *dialogue* are data in

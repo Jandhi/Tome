@@ -2761,7 +2761,7 @@ pub async fn generate_settlement_with(
     // afloat ones (a captain at the helm + sailors on deck) from the town roster — the same
     // fixture path as plaza vendors / industry workers. Live-only: staffing is a no-op offline.
     let (ships, crew_scenes) =
-        crate::generator::ships::fleet::scatter_ships(editor, &data, seed).await;
+        crate::generator::ships::fleet::scatter_ships(editor, &data, culture, seed).await;
     println!("Placed {} ships across water districts", ships);
     report.ships = ships;
     if !crew_scenes.is_empty() {

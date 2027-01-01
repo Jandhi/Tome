@@ -1,0 +1,12 @@
+{
+  "id" : "ship_spruce_mangrove",
+
+  "primary_wood" : "spruce_planks",
+  "secondary_wood" : "mangrove_planks",
+  "accent" : "dark_oak_planks",
+  "ground_floor" : "birch_planks",
+  "wood_pillar" : "dark_oak_log",
+
+  "primary_color" : "brown",
+  "secondary_color" : "white"
+}

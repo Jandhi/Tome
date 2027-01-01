@@ -181,9 +181,13 @@ async fn build_level(
         .get_material(dc.ship_palette.role(ShipPart::Deck))
         .expect("Deck role missing from base palette")
         .clone();
+    let trim_mat = dc.ship_palette.material(ctx.palette, ShipPart::Trim);
     let mut wall_rng = ctx.rng.derive();
+    let mut trim_rng = wall_rng.derive();
     let mut floor_rng = ctx.rng.derive();
     let mut walls = MaterialPlacer::new(Placer::new(&ctx.data.materials, &mut wall_rng), topside_mat);
+    // The ledges where the wall steps in, port and starboard.
+    let mut trim = MaterialPlacer::new(Placer::new(&ctx.data.materials, &mut trim_rng), trim_mat);
     let mut floor = MaterialPlacer::new(Placer::new(&ctx.data.materials, &mut floor_rng), deck_mat);
     let place = dc.placement;
 
@@ -223,7 +227,7 @@ async fn build_level(
                         ("facing".to_string(), facing.to_string()),
                         ("half".to_string(), "top".to_string()),
                     ]);
-                    walls
+                    trim
                         .place_block(ctx.editor, place.to_world(cell), BlockForm::Stairs, Some(&inside), None)
                         .await;
                     // Outside bevel: a bottom stair on the ledge one block outboard — only
@@ -239,7 +243,7 @@ async fn build_level(
                             ("facing".to_string(), place.world_cardinal(dir.opposite()).to_string()),
                             ("half".to_string(), "bottom".to_string()),
                         ]);
-                        walls
+                        trim
                             .place_block(ctx.editor, place.to_world(outside_cell), BlockForm::Stairs, Some(&outside), None)
                             .await;
                     }
