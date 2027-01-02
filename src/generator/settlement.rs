@@ -490,6 +490,10 @@ pub struct SettlementOptions {
     /// Weathering for every house (`--weathering`); a `--spec` house that
     /// pins its own keeps it. Heavy by default (`--weathering none` turns it off).
     pub weathering: crate::generator::buildings_v2::walls::Weathering,
+    /// What every house gets outside its windows (`--window-details`); a
+    /// `--spec` house that pins its own keeps it. `None` leaves it to the
+    /// culture.
+    pub window_details: Option<crate::generator::buildings_v2::walls::WindowDetails>,
     /// District vibes in district order (`--vibes`, cycled), in place of the
     /// rolled ones. `None` rolls them.
     pub vibes: Option<Vec<String>>,
@@ -1848,6 +1852,11 @@ pub async fn generate_settlement_with(
                         }
                         if spec.as_ref().map_or(true, |s| s.weathering.is_none()) {
                             bctx.weathering = options.weathering;
+                        }
+                        if let Some(w) = options.window_details {
+                            if spec.as_ref().map_or(true, |s| s.window_details.is_none()) {
+                                bctx.window_details = w;
+                            }
                         }
                         // Weathering's base wetness from the biome under the
                         // house (an arid house bleaches, a jungle one grows moss).

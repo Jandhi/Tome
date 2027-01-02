@@ -59,6 +59,7 @@ pub async fn run_houses(args: &[String], out: Outputs) -> anyhow::Result<()> {
             .map(|c| serde_yaml::from_str::<crate::generator::buildings_v2::condition::Condition>(c)
                 .map_err(|_| anyhow::anyhow!("unknown --condition {c} (new|aged|decrepit|ruin|burnt)")))
             .transpose()?,
+        window_details: super::window_details()?,
         variants: args.iter().any(|a| a == "--variants"),
         live: args.iter().any(|a| a == "--live"),
         px: arg_after("--px", 1).map(str::parse).transpose()?.unwrap_or(16),

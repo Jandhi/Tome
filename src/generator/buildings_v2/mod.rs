@@ -148,7 +148,6 @@ impl Culture {
         matches!(self, Culture::Medieval)
     }
 
-    /// Window fill style for this culture.
     /// What a house of this culture puts outside its windows unless a spec
     /// says otherwise (`walls::window_details`).
     pub fn window_details(&self) -> walls::WindowDetails {
@@ -159,6 +158,7 @@ impl Culture {
         }
     }
 
+    /// Window fill style for this culture.
     pub fn window_fill(&self) -> WindowFill {
         match self {
             Culture::Desert => WindowFill::Open,

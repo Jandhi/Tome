@@ -307,12 +307,15 @@ one (a settlement run prints a note when that happens).
   window's height), `sills` (an upside-down stair under the window, a cell
   wider each side), `flower_boxes` (soil and a plant under the window, closed
   by trapdoors in front and at the ends), `hoods` (a stair over the window
-  sloping away from the wall). Each of those puts its piece on every window;
+  sloping away from the wall). Each of those puts its piece on every window
+  it fits (no sills on the ground floor, and a flower box there only on level
+  ground); nothing grows in a ruined or burnt house's boxes;
   `mix` rolls a kit per house (shutters on all storeys or the ground floor
   only, a stair or slab sill, boxes on some windows, hoods where there are no
   shutters) from the house's `window_details` stream. Trim is the palette's
   wood (desert: its stone). Pieces only fill air outside the house: never a
-  lower wing's roof, another opening, a road or terrain.
+  lower wing's roof, another opening, a road, terrain, another building or the
+  way out of a door.
 
 ### site
 

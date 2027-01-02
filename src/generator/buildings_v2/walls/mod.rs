@@ -31,5 +31,5 @@ pub use segments::{
     segment_cells,
 };
 pub use timber::{TimberPattern, place_frame};
-pub use window_details::{WindowDetails, place_window_details, plant_window_boxes};
+pub use window_details::{WindowDetails, WindowPieces, place_window_details, plant_window_boxes};
 pub use weathering::{CellScore as WeatheringScore, Shown as WeatheringShown, FREESTANDING_EXPOSURE, THRESHOLDS as WEATHERING_THRESHOLDS, Weathering, WeatheringStats, weather_cells, weather_house};
