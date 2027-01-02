@@ -1,0 +1,10 @@
+{
+    "id" : "mud_bricks",
+    "connections" : {},
+    "blocks" : {
+        "block" : "minecraft:mud_bricks",
+        "stairs" : "minecraft:mud_brick_stairs",
+        "slab" : "minecraft:mud_brick_slab",
+        "wall" : "minecraft:mud_brick_wall"
+    }
+}

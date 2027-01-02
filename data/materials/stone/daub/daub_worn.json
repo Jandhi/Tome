@@ -1,0 +1,13 @@
+{
+    "id" : "daub_worn",
+    "connections" : {
+        "more_worn" : "mud_bricks"
+    },
+    "blocks" : {
+        "block" : {
+            "minecraft:mud_bricks" : 3,
+            "minecraft:packed_mud" : 2,
+            "minecraft:brown_wool" : 2
+        }
+    }
+}

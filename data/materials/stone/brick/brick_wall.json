@@ -1,0 +1,14 @@
+{
+    "id" : "brick_wall",
+    "connections" : {
+        "more_worn" : "brick_wall_worn"
+    },
+    "blocks" : {
+        "block" : {
+            "minecraft:bricks" : 5,
+            "minecraft:granite" : 2,
+            "minecraft:polished_granite" : 1,
+            "minecraft:terracotta" : 1
+        }
+    }
+}

@@ -1,0 +1,13 @@
+{
+    "id" : "plaster",
+    "connections" : {
+        "more_worn" : "plaster_worn"
+    },
+    "blocks" : {
+        "block" : {
+            "minecraft:white_wool" : 3,
+            "minecraft:calcite" : 4,
+            "minecraft:smooth_quartz" : 2
+        }
+    }
+}
