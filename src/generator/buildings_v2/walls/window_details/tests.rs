@@ -267,14 +267,14 @@ async fn untended_boxes_lose_their_plants() {
     for tends in [true, false] {
         let mut h = house(2);
         h.open(Cardinal::South, 0, vec![window(5)]);
-        h.open(Cardinal::South, 1, vec![window(8)]);
+        h.open(Cardinal::South, 1, vec![window(5)]);
         let pieces = h.detail(WindowDetails::FlowerBoxes, &[]).await;
         plant_window_boxes(&h.editor, &pieces, tends).await;
         let p = h.outside(Cardinal::South, 0, 5, 1);
         assert!(h.id(p, GROUND).ends_with("coarse_dirt"));
         assert_eq!(h.editor.placed_block(p.add_y(GROUND + 1)).is_some(), tends);
-        // Upstairs the soil goes too.
-        let up = h.outside(Cardinal::South, 1, 8, 1).add_y(h.frame.floor_y(1));
+        // Upstairs, right above, the soil goes too.
+        let up = h.outside(Cardinal::South, 1, 5, 1).add_y(h.frame.floor_y(1));
         assert_eq!(h.editor.placed_block(up).is_some(), tends);
     }
 }

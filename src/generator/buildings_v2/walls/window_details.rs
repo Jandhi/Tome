@@ -443,7 +443,7 @@ pub async fn place_window_details(
 pub async fn plant_window_boxes(editor: &crate::editor::Editor, pieces: &WindowPieces, tends: bool) {
     let soil = string_to_block("minecraft:coarse_dirt").expect("soil block");
     for &(at, plant) in &pieces.boxes {
-        if !tends && !pieces.ground_cells.contains(&Point2D::new(at.x, at.z)) {
+        if !tends && editor.world().get_height_at(Point2D::new(at.x, at.z)) != Some(at.y) {
             continue;
         }
         editor.place_block_forced(&soil, at).await;
