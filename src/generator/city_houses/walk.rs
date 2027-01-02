@@ -1,7 +1,7 @@
 use crate::editor::Editor;
 use crate::generator::buildings_v2::footprint::{Footprint, Plot, SizeClass};
 use crate::generator::buildings_v2::exterior::{clear_door_slabs, door_front_cells};
-use crate::generator::buildings_v2::{BuildCtx, BuildingContext, Culture, HouseOutput, build_house};
+use crate::generator::buildings_v2::{BuildCtx, BuildingContext, Culture, HouseOutput, HouseSeed, build_house};
 use crate::generator::buildings_v2::roof::RoofStyle;
 use crate::geometry::{Cardinal, Point2D, Rect2D};
 use crate::noise::RNG;
@@ -68,6 +68,12 @@ pub async fn walk_and_place(
         let plot_bounds = synthetic_plot_bounds(&rect, frontage.outward);
         let footprint = Footprint::from_rect(rect);
         let mut bctx = BuildingContext::new(culture, size_class, roof_style);
+        // Draw the house seed here (as `build_house` would) to roll the jetty
+        // on its own stream; every other decision draws as before.
+        let seed = HouseSeed::draw(ctx.rng);
+        bctx.seed = Some(seed);
+        bctx.jetty = culture.roll_jetty(seed);
+        bctx.jetty_over = Some(street_overhang_cells(ctx.editor.world(), &footprint));
 
         // Align the primary (road-facing) door with the street: pin the floor to
         // the road surface in front of this frontage. A road slab sits one block
@@ -257,6 +263,30 @@ pub fn seat_footprint(rects: &[Rect2D], frontage: &Frontage, cursor: i32, plot: 
 /// A 1×1 sentinel does *not* work: `distance_to_plot_edge` takes the *min* of the
 /// per-axis distances, so the front and back walls — both centred on the
 /// sentinel's axis — tie at 0 and the door can land on the back wall.
+/// The road cells right around a house (its eight-neighbourhood), which its
+/// jetty may overhang: a street, never another house or a lot. Roads are
+/// claimed `Path` (or `PathPlanned`) before houses go up, and street lamps
+/// and fingerposts stand only on unclaimed verge cells, so nothing is built
+/// later under the overhang.
+pub fn street_overhang_cells(world: &crate::editor::World, footprint: &Footprint) -> crate::util::HashSet<Point2D> {
+    use crate::generator::BuildClaim;
+    let inside: crate::util::HashSet<Point2D> = footprint.filled_points().into_iter().collect();
+    let mut out = crate::util::HashSet::default();
+    for &p in &inside {
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                let q = Point2D::new(p.x + dx, p.y + dz);
+                if !inside.contains(&q) && world.is_in_bounds_2d(q)
+                    && matches!(world.get_claim(q), Some(BuildClaim::Path(_) | BuildClaim::PathPlanned(_)))
+                {
+                    out.insert(q);
+                }
+            }
+        }
+    }
+    out
+}
+
 pub fn synthetic_plot_bounds(rect: &Rect2D, outward: Cardinal) -> Rect2D {
     const MARGIN: i32 = 8;
     let (min, max) = (rect.min(), rect.max());

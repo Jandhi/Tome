@@ -47,13 +47,43 @@ fn growable_sides(rects: &[Rect2D]) -> Vec<GrowMask> {
 /// the ground floor. Each rect grows its open-air sides by 1 block on every
 /// floor above the ground; sides shared with an adjacent rect stay flush so the
 /// seams stay aligned and no extents overlap. Single-rect buildings are the
-/// trivial case (all four sides grow). Falls back to the input frame unchanged
-/// when there's only one floor or the grown extents wouldn't fit `plot_bounds`.
+/// trivial case (all four sides grow). A side that would grow past
+/// `plot_bounds` stays flush too, so a house on a tight town lot still jetties
+/// the sides it has room for. Falls back to the input frame unchanged when
+/// there's only one floor or no side can grow.
 pub fn apply_jetty(frame: Frame, plot_bounds: &Rect2D) -> Frame {
+    apply_jetty_where(frame, |p| plot_bounds.contains(p))
+}
+
+/// [`apply_jetty`] with the room to grow given cell by cell: a side grows
+/// only when `may_overhang` holds for every cell of the strip it would cover
+/// (and for the corner cell between two sides that both grow), so a town
+/// house can overhang its street but not the house next door.
+pub fn apply_jetty_where(frame: Frame, may_overhang: impl Fn(Point2D) -> bool) -> Frame {
     if frame.max_floors() < 2 { return frame; }
 
     let rects = frame.footprint().rects();
-    let masks = growable_sides(rects);
+    let mut masks = growable_sides(rects);
+    let strip_ok = |xs: std::ops::RangeInclusive<i32>, zs: std::ops::RangeInclusive<i32>| {
+        xs.clone().all(|x| zs.clone().all(|z| may_overhang(Point2D::new(x, z))))
+    };
+    for (r, m) in rects.iter().zip(masks.iter_mut()) {
+        let (min, max) = (r.min(), r.max());
+        m.west &= strip_ok(min.x - 1..=min.x - 1, min.y..=max.y);
+        m.east &= strip_ok(max.x + 1..=max.x + 1, min.y..=max.y);
+        m.north &= strip_ok(min.x..=max.x, min.y - 1..=min.y - 1);
+        m.south &= strip_ok(min.x..=max.x, max.y + 1..=max.y + 1);
+        // Two growing sides also cover the corner cell between them; if that
+        // one is not ours to overhang, the north/south side stays flush.
+        if m.north && ((m.west && !may_overhang(Point2D::new(min.x - 1, min.y - 1)))
+            || (m.east && !may_overhang(Point2D::new(max.x + 1, min.y - 1)))) {
+            m.north = false;
+        }
+        if m.south && ((m.west && !may_overhang(Point2D::new(min.x - 1, max.y + 1)))
+            || (m.east && !may_overhang(Point2D::new(max.x + 1, max.y + 1)))) {
+            m.south = false;
+        }
+    }
 
     // Grown upper-floor extent per rect: expand each open-air side by 1.
     let grown: Vec<Rect2D> = rects.iter().zip(&masks).map(|(r, m)| {
@@ -76,8 +106,8 @@ pub fn apply_jetty(frame: Frame, plot_bounds: &Rect2D) -> Frame {
         .map(|(i, g)| (i, *g))
         .collect();
 
-    // A single overflowing extent disables jettying for the whole building.
-    if upper.iter().any(|(_, g)| !plot_bounds.contains_rect(g)) {
+    // Nothing grew: keep the frame as it is.
+    if upper.iter().all(|&(i, g)| g.min() == rects[i].min() && g.max() == rects[i].max()) {
         return frame;
     }
 

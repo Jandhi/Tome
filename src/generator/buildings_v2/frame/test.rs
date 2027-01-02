@@ -2,7 +2,7 @@ use crate::geometry::{Point2D, Rect2D};
 use crate::noise::RNG;
 use super::super::footprint::{Footprint, SizeClass};
 use super::super::footprint::merge::outline_from_rects;
-use super::{apply_jetty, generate_frame, Frame};
+use super::{apply_jetty, apply_jetty_where, generate_frame, Frame};
 
 fn simple_footprint(rects: Vec<Rect2D>) -> Footprint {
     let vertices = outline_from_rects(&rects);
@@ -229,9 +229,9 @@ fn apply_jetty_one_floor_wing_stays_flush() {
 }
 
 #[test]
-fn apply_jetty_noop_when_multi_rect_grown_exceeds_plot() {
-    // Core fits, but its grown extent would poke past the plot edge → the whole
-    // building falls back to flush.
+fn apply_jetty_keeps_plot_edge_sides_flush_multi_rect() {
+    // The plot hugs the core's north/west edge: those sides stay flush, the
+    // other open sides still grow.
     let core = Rect2D::from_points(Point2D::new(0, 0), Point2D::new(6, 6));
     let wing = Rect2D::from_points(Point2D::new(7, 1), Point2D::new(9, 5));
     let footprint = simple_footprint(vec![core, wing]);
@@ -241,10 +241,12 @@ fn apply_jetty_noop_when_multi_rect_grown_exceeds_plot() {
 
     let frame = apply_jetty(frame, &plot);
 
+    // Core: north/west at the plot edge stay, east abuts the wing, south grows.
     assert_eq!(frame.rect_at(0, 1).unwrap().min(), core.min());
-    assert_eq!(frame.rect_at(0, 1).unwrap().max(), core.max());
-    assert_eq!(frame.rect_at(1, 1).unwrap().min(), wing.min());
-    assert_eq!(frame.rect_at(1, 1).unwrap().max(), wing.max());
+    assert_eq!(frame.rect_at(0, 1).unwrap().max(), Point2D::new(6, 7));
+    // Wing: west abuts the core; north, east and south grow.
+    assert_eq!(frame.rect_at(1, 1).unwrap().min(), Point2D::new(7, 0));
+    assert_eq!(frame.rect_at(1, 1).unwrap().max(), Point2D::new(10, 6));
 }
 
 #[test]
@@ -277,4 +279,34 @@ fn outline_at_floor_shrinks() {
     // Floor 0 has both rects (more vertices), floor 1 is just core (4 vertices)
     assert!(outline0.len() > 4, "Floor 0 should have more than 4 vertices");
     assert_eq!(outline1.len(), 4, "Floor 1 core-only should have 4 vertices");
+}
+
+#[test]
+fn apply_jetty_where_grows_only_over_allowed_cells() {
+    // A street runs along the north side (z = 4) and a neighbour stands to the
+    // east: only the north side may overhang.
+    let rect = Rect2D::from_points(Point2D::new(5, 5), Point2D::new(10, 12));
+    let footprint = simple_footprint(vec![rect]);
+    let frame = Frame::new(footprint, 64, vec![2], 3);
+
+    let frame = apply_jetty_where(frame, |p| p.y == 4);
+
+    let upper = frame.rect_at(0, 1).unwrap();
+    assert_eq!(upper.min(), Point2D::new(5, 4));
+    assert_eq!(upper.max(), rect.max());
+}
+
+#[test]
+fn apply_jetty_where_corner_street_keeps_corner_cell() {
+    // Streets on the north and west, but the cell at their corner is someone
+    // else's: the west side grows, the north stays flush rather than cover it.
+    let rect = Rect2D::from_points(Point2D::new(5, 5), Point2D::new(10, 12));
+    let footprint = simple_footprint(vec![rect]);
+    let frame = Frame::new(footprint, 64, vec![2], 3);
+
+    let frame = apply_jetty_where(frame, |p| (p.y == 4 || p.x == 4) && p != Point2D::new(4, 4));
+
+    let upper = frame.rect_at(0, 1).unwrap();
+    assert_eq!(upper.min(), Point2D::new(4, 5));
+    assert_eq!(upper.max(), rect.max());
 }
