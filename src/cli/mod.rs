@@ -41,6 +41,18 @@ pub fn settlement_weathering() -> anyhow::Result<crate::generator::buildings_v2:
     }
 }
 
+/// `--window-details plain|shutters|...|mix`: what every house gets outside
+/// its windows, unless its spec pins it (`None`, each culture's own, when
+/// absent).
+pub fn window_details() -> anyhow::Result<Option<crate::generator::buildings_v2::walls::WindowDetails>> {
+    let args: Vec<String> = std::env::args().collect();
+    let Some(i) = args.iter().position(|a| a == "--window-details") else { return Ok(None) };
+    let kind = args.get(i + 1).map(String::as_str).unwrap_or_default();
+    serde_yaml::from_str(kind)
+        .map(Some)
+        .map_err(|_| anyhow::anyhow!("unknown --window-details {kind:?} (plain|shutters|sills|flower_boxes|hoods|mix)"))
+}
+
 /// `--vibes a,b,...` for a settlement run: the districts' vibes in district
 /// order (cycled), in place of the rolled ones (`None` when absent). Every name
 /// must be a vibe in `data/district_vibes.yaml`.

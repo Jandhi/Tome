@@ -72,36 +72,40 @@ pub async fn place_family_banner(
     wall_segs: &WallSegments,
     color: Color,
 ) {
-    let Some((seg, opening)) = wall_segs.doors().find(|(s, _)| s.floor == 0) else {
+    let Some((seg, _)) = wall_segs.doors().find(|(s, _)| s.floor == 0) else {
         return;
     };
-    let cells = segment_cells(seg);
     // `seg.facing` is the INWARD normal; the street side is its negation.
-    let out: Point2D = (-seg.facing).into();
     let facing = (-seg.facing).to_string();
     let color_str: String = color.into();
     // The family's heraldic pattern (if any), stamped on both door banners so
     // they match the interior banners. `None` leaves them solid `color`.
     let banner_data = ctx.palette.banner_data.clone();
-    // Mid-wall row: solid infill beside the door on every door height.
-    let y = seg.base_y + 1;
-    // The wall cell just left and just right of the doorway.
-    let flanks = [opening.offset as i32 - 1, (opening.offset + opening.width) as i32];
-    for idx in flanks {
-        if idx < 0 || idx as usize >= cells.len() {
-            continue;
-        }
-        let wall_cell = cells[idx as usize];
-        // The banner hangs in the exterior air cell, supported by the wall block
-        // behind it. Forced so a verge lip or terrain can't block the placement.
-        let pos = wall_cell + out;
+    for pos in banner_cells(wall_segs) {
+        // Forced so a verge lip or terrain can't block the placement.
         let banner = format!("minecraft:{color_str}_wall_banner[facing={facing}]");
         let mut block = string_to_block(&banner).expect("family banner block");
         block.data = banner_data.clone();
         ctx.editor
-            .place_block_forced(&block, Point3D::new(pos.x, y, pos.y))
+            .place_block_forced(&block, pos)
             .await;
     }
+}
+
+/// Where [`place_family_banner`] hangs its banners: the exterior air cell in
+/// front of the wall just left and just right of the front door, in the
+/// mid-wall row (solid infill beside the door on every door height).
+pub fn banner_cells(wall_segs: &WallSegments) -> Vec<Point3D> {
+    let Some((seg, opening)) = wall_segs.doors().find(|(s, _)| s.floor == 0) else {
+        return Vec::new();
+    };
+    let cells = segment_cells(seg);
+    let out: Point2D = (-seg.facing).into();
+    [opening.offset as i32 - 1, (opening.offset + opening.width) as i32]
+        .into_iter()
+        .filter_map(|i| cells.get(usize::try_from(i).ok()?))
+        .map(|&wall| (wall + out).add_y(seg.base_y + 1))
+        .collect()
 }
 
 /// One manor's pending name sign. The geometry + wood are worked out while the

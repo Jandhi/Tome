@@ -326,7 +326,25 @@ pub async fn build_house(
     mark_windows(&mut room_plan, &wall_segs);
     ctx.editor.start_recording();
     place_openings(&mut ctx.on(&mut seed.stream("curtains")), &wall_segs, window_fill, bctx.culture).await;
+    // Reconcile doors with terrain: run parallel stair ramps along the wall
+    // for doors where `base_y` doesn't match outside-terrain. Skipped for an
+    // engawa — its doors open straight onto the raised veranda deck, so a ramp
+    // down to the surrounding ground would cut through the deck. Planned here so
+    // the window details keep off the ramps; placed after weathering.
+    let door_ramps = if engawa_plan.is_some() {
+        Vec::new()
+    } else {
+        plan_door_ramps_from_world(&wall_segs, &building_footprint, ctx.editor.world())
+    };
+    // Shutters, sills, flower boxes and hoods outside the windows: shell, so
+    // they weather; the boxes' soil and plants go in after. Only a manor in
+    // town flies family banners, but its size class is all we know here.
+    let banner_cells = if size_class == SizeClass::Manor { super::exterior::banner_cells(&wall_segs) } else { Vec::new() };
+    let window_pieces = super::walls::place_window_details(
+        &mut ctx.on(&mut seed.stream("window_details")), &frame, &wall_segs, &door_ramps, &banner_cells, bctx.window_details, bctx.culture,
+    ).await;
     shell.extend(ctx.editor.stop_recording());
+    super::walls::plant_window_boxes(ctx.editor, &window_pieces, bctx.condition.lived_in()).await;
     // Weathering runs once the shell is complete (it needs the windows for
     // drip stains) and reads each block back as finally placed. A ruin
     // weathers what is left once it has collapsed, below.
@@ -337,15 +355,6 @@ pub async fn build_house(
         weather_house(&mut ctx.on(&mut seed.stream("weathering")), &wall_segs, bctx.weathering, cond.weathering_scale(), bctx.wetness, &shell, &HashSet::default()).await
     };
 
-    // Reconcile doors with terrain: run parallel stair ramps along the wall
-    // for doors where `base_y` doesn't match outside-terrain. Skipped for an
-    // engawa — its doors open straight onto the raised veranda deck, so a ramp
-    // down to the surrounding ground would cut through the deck.
-    let door_ramps = if engawa_plan.is_some() {
-        Vec::new()
-    } else {
-        plan_door_ramps_from_world(&wall_segs, &building_footprint, ctx.editor.world())
-    };
     // Save the real exterior entrance per door (bottom of the ramp, if any) for
     // the settlement's door→road connectors.
     let door_entrances = super::door_ramp::door_entrances(&wall_segs, &door_ramps);
@@ -372,6 +381,11 @@ pub async fn build_house(
     // house reads as lived-in. Skips doors, roads, and claimed cells.
     // This house's own id, shared by its footprint claim and its props.
     let building_id = ctx.editor.world_mut().new_building_id();
+    // Window pieces on the ground are the house's: no prop, road or later
+    // building may replace them.
+    for &p in &window_pieces.ground_cells {
+        ctx.editor.world_mut().claim(p, BuildClaim::Building(building_id));
+    }
     if cond.lived_in() {
         decorate_exterior_walls(&mut ctx.on(&mut seed.stream("exterior")), &building_footprint, &wall_segs, building_id).await;
     }

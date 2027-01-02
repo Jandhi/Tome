@@ -27,6 +27,7 @@ pub async fn run_offline(snapshot_path: &str, seed_arg: Option<&str>, specs: Set
         house_specs: specs,
         closeups: out.has(Artifact::Closeups),
         weathering: super::settlement_weathering()?,
+        window_details: super::window_details()?,
         vibes: super::settlement_vibes()?,
         ..Default::default()
     };

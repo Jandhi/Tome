@@ -130,6 +130,10 @@ pub struct ShowcaseOptions {
     /// Condition for every house (`--condition`); fills an open spec field
     /// too. `None` leaves it to the spec (aged when open).
     pub condition: Option<super::condition::Condition>,
+    /// What every house gets outside its windows (`--window-details`); fills
+    /// an open spec field too. `None` leaves it to the spec (the culture's
+    /// when open).
+    pub window_details: Option<super::walls::WindowDetails>,
     /// Build every house once per `Variant::ALL`, one row of `count` houses per
     /// variant, so the variants of house `i` line up in a column.
     pub variants: bool,
@@ -407,6 +411,7 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
                     tall_top_floor: Some(variant.tall_top()),
                     weathering: opts.weathering,
                     condition: opts.condition,
+                    window_details: opts.window_details,
                     ..Default::default()
                 };
                 let prefix = format!("house_{}_{i:02}", variant.tag());
@@ -434,6 +439,9 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
             }
             if let Some(c) = opts.condition {
                 spec.condition.get_or_insert(c);
+            }
+            if let Some(w) = opts.window_details {
+                spec.window_details.get_or_insert(w);
             }
             if let Some(rects) = &opts.rects {
                 spec.footprint.get_or_insert_with(|| rect_specs(rects));
@@ -537,6 +545,9 @@ pub async fn run_showcase(opts: &ShowcaseOptions) -> anyhow::Result<PathBuf> {
     }
     if let Some(c) = opts.condition.filter(|c| *c != super::condition::Condition::default()) {
         dir_name.push_str(&format!("-{}", c.label()));
+    }
+    if let Some(w) = opts.window_details {
+        dir_name.push_str(&format!("-windows-{}", serde_yaml::to_string(&w)?.trim()));
     }
     if let Some(l) = &opts.lighting {
         dir_name.push_str(&format!("-{}", l.tag()));
