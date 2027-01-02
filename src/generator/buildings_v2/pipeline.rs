@@ -326,7 +326,17 @@ pub async fn build_house(
     mark_windows(&mut room_plan, &wall_segs);
     ctx.editor.start_recording();
     place_openings(&mut ctx.on(&mut seed.stream("curtains")), &wall_segs, window_fill, bctx.culture).await;
+    // Shutters, sills, flower boxes and hoods outside the windows: shell, so
+    // they weather; the boxes' soil and plants go in after.
+    // Debug: `TOME_WINDOW_DETAILS=plain|shutters|...|mix` overrides every
+    // house's choice, to compare whole towns.
+    let window_details = std::env::var("TOME_WINDOW_DETAILS")
+        .ok()
+        .and_then(|v| serde_yaml::from_str(&v).ok())
+        .unwrap_or(bctx.window_details);
+    let window_plants = super::walls::place_window_details(&mut ctx.on(&mut seed.stream("window_details")), &frame, &wall_segs, window_details, bctx.culture).await;
     shell.extend(ctx.editor.stop_recording());
+    super::walls::plant_window_boxes(ctx.editor, window_plants).await;
     // Weathering runs once the shell is complete (it needs the windows for
     // drip stains) and reads each block back as finally placed. A ruin
     // weathers what is left once it has collapsed, below.
